@@ -1,0 +1,35 @@
+import "reflect-metadata";
+import { HttpException } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import { pino } from "pino";
+import { AppModule } from "./app.module.js";
+
+export const REDACT = ["req.headers.authorization", "req.headers.cookie", "res.headers['set-cookie']", "*.token", "*.password", "*.accessToken", "*.handoffCode"];
+
+export function makeLogger() {
+  const opts = { level: process.env.LOG_LEVEL ?? "info", redact: { paths: REDACT, censor: "[redacted]" },
+    serializers: { req: (r: any) => ({ method: r.method, url: String(r.url).replace(/([?&]t=)[^&]+/, "$1[redacted]").replace(/\/v1\/handoff\/[^/?]+/, "/v1/handoff/[redacted]"), headers: r.headers }) } };
+  return process.env.LOG_FILE ? pino(opts, pino.destination({ dest: process.env.LOG_FILE, sync: true })) : pino(opts);
+}
+
+// Only plan creation and handoff exchange are rate limited (20/min/IP by default).
+const limited = (method: string, url: string) => (method === "POST" && url.startsWith("/v1/plans")) || url.startsWith("/v1/handoff");
+
+export async function createApp() {
+  const adapter = new FastifyAdapter({ loggerInstance: makeLogger(), trustProxy: true, bodyLimit: 64 * 1024 });
+  // Registered on the adapter before Nest adds its routes so the global onRoute hook covers them.
+  await adapter.register(cookie as any);
+  await adapter.register(rateLimit as any, { global: true, max: Number(process.env.RATE_LIMIT_MAX ?? 20), timeWindow: "1 minute",
+    allowList: (req: { method: string; url: string }) => !limited(req.method, req.url),
+    // Nest's exception layer would turn the plugin's plain error into a 500; throw an HttpException instead.
+    errorResponseBuilder: (_req: unknown, ctx: { after: string }) => new HttpException({ statusCode: 429, message: `Too many requests; retry in ${ctx.after}` }, 429) });
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, { logger: ["error", "warn", "log"] });
+  app.enableShutdownHooks();
+  const doc = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle("ddotshub API").setVersion("1").addBearerAuth().build());
+  SwaggerModule.setup("v1/docs", app, doc);
+  return app;
+}

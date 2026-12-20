@@ -15,3 +15,5 @@ tests/vm/out/
 *.local-conflict
 logs/
 dist-scripts/
+windows/engine/Crypto/keys/*.pem
+!windows/engine/Crypto/keys/ddh-prod-*.pem

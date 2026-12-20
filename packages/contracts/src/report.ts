@@ -23,7 +23,7 @@ export const RunReport = z.object({
 });
 
 export const ReleaseStatus = z.object({
-  packageId: z.uuid(),
+  packageId: z.uuid().nullable(),
   variantId: z.uuid().nullable(),
   approval: z.enum(["candidate", "approved", "withdrawn", "expired", "unknown"]),
 });

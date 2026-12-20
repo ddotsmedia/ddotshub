@@ -111,7 +111,7 @@ public sealed record RunReport(
 );
 
 public sealed record ReleaseStatus(
-    [property: JsonPropertyName("packageId")] string PackageId,
+    [property: JsonPropertyName("packageId")] string? PackageId,
     [property: JsonPropertyName("variantId")] string? VariantId,
     [property: JsonPropertyName("approval")] string Approval
 );
