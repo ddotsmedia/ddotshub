@@ -64,7 +64,7 @@ try {
     $evidence = "live"
   } else {
     $env:DDH_EVIDENCE = "live-ci"
-    & (Join-Path $out "inside-sandbox.ps1") -Root $out -Api "http://127.0.0.1:3411"
+    & (Join-Path $out "inside-sandbox.ps1") -Root $out -Api "http://127.0.0.1:3411" -RemovePreinstalled
     $evidence = "live-ci"
   }
   Stop-Process -Id $api.Id -ErrorAction SilentlyContinue
