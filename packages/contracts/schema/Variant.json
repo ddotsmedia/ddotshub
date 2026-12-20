@@ -1,0 +1,89 @@
+{
+  "$id": "https://ddotshub/schema/Variant.json",
+  "title": "Variant",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "arch": {
+      "type": "string",
+      "enum": [
+        "x64",
+        "arm64"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "const": "winget"
+    },
+    "sourceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9.+_-]+$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "publisher": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "user",
+        "machine"
+      ]
+    },
+    "expectedSha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "approval": {
+      "type": "string",
+      "enum": [
+        "candidate",
+        "approved",
+        "withdrawn",
+        "expired"
+      ]
+    },
+    "approvalExpiresAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "arch",
+    "source",
+    "sourceId",
+    "version",
+    "publisher",
+    "scope",
+    "expectedSha256",
+    "approval",
+    "approvalExpiresAt"
+  ]
+}
