@@ -1,0 +1,27 @@
+# Compose project: ddotshub (always run with `-p ddotshub`). Own Postgres, nothing shared with other projects.
+name: ddotshub
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env
+    volumes: [ddh_pg:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "ddotshub"], interval: 10s }
+    mem_limit: 512m
+    # no ports published
+  api:
+    image: ghcr.io/ddotsmedia/ddotshub-api:${TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["127.0.0.1:3411:3411"]
+    mem_limit: 768m
+  web:
+    image: ghcr.io/ddotsmedia/ddotshub-web:${TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [api]
+    ports: ["127.0.0.1:3410:3410"]
+    mem_limit: 768m
+volumes:
+  ddh_pg: {}

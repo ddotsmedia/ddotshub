@@ -14,7 +14,8 @@
     "gen:keys": "node dist/scripts/gen-keys.js",
     "test": "pnpm build && vitest run",
     "test:logscan": "node dist/scripts/logscan.js",
-    "lint": "tsc -p tsconfig.build.json --noEmit"
+    "lint": "tsc -p tsconfig.build.json --noEmit",
+    "seed:load": "node dist/scripts/seed-load.js"
   },
   "dependencies": {
     "@ddotshub/contracts": "workspace:*",
@@ -42,5 +43,9 @@
     "typescript": "~5.9.3",
     "vitest": "^5.1.2"
   },
-  "type": "module"
+  "type": "module",
+  "files": [
+    "dist",
+    "drizzle"
+  ]
 }

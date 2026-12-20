@@ -1,0 +1,33 @@
+# Render with: envsubst '${DDOTSHUB_DOMAIN}' < ddotshub.conf.tmpl > /etc/nginx/sites-available/ddotshub.conf
+# certbot --nginx adds the 443 listener and redirect.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${DDOTSHUB_DOMAIN};
+
+    client_max_body_size 64k;
+    server_tokens off;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    # Next.js App Router needs inline bootstrap scripts; 'unsafe-inline' is limited to script/style, no remote origins.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+
+    location /v1/ {
+        proxy_pass http://127.0.0.1:3411;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3410;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

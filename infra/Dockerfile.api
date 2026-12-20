@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1.7
+FROM node:24-alpine AS build
+WORKDIR /repo
+RUN corepack enable
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY apps/api/package.json apps/api/
+RUN pnpm install --frozen-lockfile --filter "@ddotshub/api..."
+COPY packages/contracts packages/contracts
+COPY apps/api apps/api
+RUN pnpm --filter @ddotshub/contracts build && pnpm --filter @ddotshub/api build \
+ && pnpm --filter @ddotshub/api deploy --prod --legacy /out
+
+FROM node:24-alpine
+ENV NODE_ENV=production API_PORT=3411
+WORKDIR /app
+COPY --from=build --chown=node:node /out .
+USER node
+EXPOSE 3411
+HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1:3411/healthz || exit 1
+# Migrations run under a Postgres advisory lock (scripts/migrate.ts), so parallel starts are safe.
+CMD ["sh", "-c", "node dist/scripts/migrate.js && exec node dist/src/main.js"]

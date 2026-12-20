@@ -1,0 +1,17 @@
+name: Release (signed Windows client) — stub
+# Kept separate from CI on purpose: release signing needs an OV code-signing certificate in a cloud HSM (see docs/BLOCKED.md).
+on: { workflow_dispatch: { inputs: { version: { description: "Client version", required: true } } } }
+permissions: { contents: read }
+jobs:
+  sign:
+    runs-on: windows-2025
+    environment: signing # requires manual approval
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet publish windows/client -c Release -r win-x64 -p:Platform=x64 -o out/client
+      - name: Sign (not configured)
+        run: |
+          echo "::error::No code-signing provider configured. Add the HSM signing step here once the certificate exists."
+          exit 1
