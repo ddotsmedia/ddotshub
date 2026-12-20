@@ -17,3 +17,7 @@ logs/
 dist-scripts/
 windows/engine/Crypto/keys/*.pem
 !windows/engine/Crypto/keys/ddh-prod-*.pem
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts

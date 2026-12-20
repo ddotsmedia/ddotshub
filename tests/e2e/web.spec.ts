@@ -1,0 +1,112 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const total = (page: Page) => page.getByTestId("selection-total").filter({ visible: true }).first();
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+});
+
+test("keyboard-only selection updates the total", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab"); // skip link
+  let found = false;
+  for (let i = 0; i < 60 && !found; i++) {
+    await page.keyboard.press("Tab");
+    found = (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Add 7-Zip";
+  }
+  expect(found).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(total(page)).toContainText("1 app");
+  await expect(page.getByRole("button", { name: "Remove 7-Zip" }).first()).toBeVisible();
+});
+
+test("filters and search keep the basket, and it survives a reload", async ({ page }) => {
+  await page.goto("/apps");
+  await page.getByRole("button", { name: "Add 7-Zip" }).click();
+  await expect(total(page)).toContainText("1 app");
+  await page.getByRole("button", { name: /^Media/ }).click();
+  await expect(page.getByRole("button", { name: /Add VLC/ })).toBeVisible();
+  await page.getByRole("searchbox").fill("vlc");
+  await expect(page.getByTestId("app-tile")).toHaveCount(1);
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: "All apps" }).click();
+  await expect(total(page)).toContainText("1 app");
+  await page.reload();
+  await expect(total(page)).toContainText("1 app");
+});
+
+test("search matches aliases and publishers", async ({ page }) => {
+  await page.goto("/apps");
+  await page.getByRole("searchbox").fill("archive");
+  await expect(page.getByRole("link", { name: "7-Zip" })).toBeVisible();
+  await page.getByRole("searchbox").fill("VideoLAN");
+  await expect(page.getByRole("link", { name: /VLC/ })).toBeVisible();
+});
+
+test("empty basket disables plan creation", async ({ page }) => {
+  await page.goto("/setup");
+  await expect(page.getByTestId("create-plan")).toBeDisabled();
+  await page.goto("/apps/7-zip");
+  await page.getByRole("button", { name: "Add to selection" }).click();
+  await page.goto("/setup");
+  await expect(page.getByTestId("create-plan")).toBeEnabled();
+  await page.getByRole("button", { name: "Remove 7-Zip" }).click();
+  await expect(page.getByTestId("create-plan")).toBeDisabled();
+});
+
+test("plan handoff shows a code; an expired link offers a fresh start", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/apps/7-zip");
+  await page.getByRole("button", { name: "Add to selection" }).click();
+  await page.goto("/setup");
+  await page.getByTestId("create-plan").click();
+  const code = await page.getByTestId("handoff-code").innerText();
+  expect(code).toMatch(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+  await expect(page.getByRole("link", { name: "Download .ddplan" })).toBeVisible();
+  await page.clock.fastForward("31:00");
+  await expect(page.getByTestId("handoff-expired")).toBeVisible();
+  await page.getByRole("button", { name: "Start fresh" }).click();
+  await page.clock.setSystemTime(Date.now()); // back to real time so the new 30-min window is live
+  await page.getByTestId("create-plan").click();
+  await expect(page.getByTestId("handoff-code")).not.toHaveText(code);
+});
+
+test("pack merge requires an explicit choice", async ({ page }) => {
+  await page.goto("/apps/vlc");
+  await page.getByRole("button", { name: "Add to selection" }).click();
+  await page.goto("/packs/creator");
+  await page.getByRole("button", { name: "Use this pack" }).click();
+  const dialog = page.getByTestId("conflict-dialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible(); // blocks until a choice is made
+  await dialog.getByRole("button", { name: "Merge" }).click();
+  await expect(total(page)).toContainText("2 apps"); // VLC deduplicated, 7-Zip added (other pack apps are candidates)
+});
+
+test("dark mode applies", async ({ page }) => {
+  await page.goto("/");
+  const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.getByTestId("theme-toggle").click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(before);
+});
+
+test("private pages are noindex and robots disallows them", async ({ page, request }) => {
+  await page.goto("/setup");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  const robots = await (await request.get("/robots.txt")).text();
+  for (const p of ["/setup", "/admin", "/p/"]) expect(robots).toContain(`Disallow: ${p}`);
+});
+
+for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin"]) {
+  test(`axe: no serious or critical violations on ${path}`, async ({ page }) => {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    expect(bad.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+  });
+}
