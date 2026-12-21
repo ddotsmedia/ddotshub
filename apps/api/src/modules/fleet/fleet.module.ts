@@ -3,11 +3,12 @@ import { Body, CanActivate, ConflictException, Controller, ExecutionContext, For
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, or } from "drizzle-orm";
 import { DeviceReport, EnrollReq, type FleetDesired, type InstalledItem } from "@ddotshub/contracts";
 import { InjectDb, InjectSql, type Db, type Sql } from "../../db/db.module.js";
 import { accounts, devices, enrollmentTokens, orgMembers, orgPolicies, orgRollouts, orgs } from "../../db/schema.js";
 import { audit } from "../../lib/audit.js";
+import { sendMail } from "../../lib/mailer.js";
 import { newToken, sha256 } from "../../lib/tokens.js";
 import { addHours } from "../../lib/time.js";
 import { compareVersions } from "../../lib/winget-manifests.js";
@@ -99,6 +100,21 @@ export class FleetService {
   }
 }
 
+/**
+ * Email the org's owners/admins (or one member) about security-relevant changes, so a change made by one person is seen by the
+ * others: new members, policies waiting for or receiving approval, rollout promotion and the remote-install switch.
+ * Mail problems never fail the request.
+ */
+async function notify(sql: Sql, orgId: string, to: { roles?: Role[]; accountId?: string; except?: string }, subject: string, text: string) {
+  const roles = to.roles ?? ["owner", "admin", "viewer"];
+  const rows = await sql`select a.id, a.email, o.name from org_members m join accounts a on a.id = m.account_id join orgs o on o.id = m.org_id
+    where m.org_id = ${orgId} and m.role = any(${roles}::org_role[]) and a.email_verified_at is not null
+    ${to.accountId ? sql`and a.id = ${to.accountId}` : sql``} ${to.except ? sql`and a.id <> ${to.except}` : sql``}`;
+  const base = process.env.PUBLIC_BASE_URL ?? "https://ddotshub.com";
+  for (const r of rows)
+    await sendMail({ to: r.email, subject: `[${r.name}] ${subject}`, text: `${text}\n\nOrganisation: ${r.name}\nOpen: ${base}/org\n\nYou get this email because you are a member of this ddotshub organisation.` }).catch(() => undefined);
+}
+
 @Controller("v1/orgs")
 @UseGuards(AccountGuard)
 class OrgsController {
@@ -159,6 +175,8 @@ class OrgsController {
     }
     await this.db.insert(orgMembers).values({ orgId: id, accountId: a.id, role: b.role }).onConflictDoUpdate({ target: [orgMembers.orgId, orgMembers.accountId], set: { role: b.role } });
     await audit(this.db, `account:${req.account.id}`, "org.member_set", `account:${a.id}`, { role: b.role }, id);
+    await notify(this.sql, id, { accountId: a.id }, `You now have the ${b.role} role`, `${req.account.email} gave you the ${b.role} role in a ddotshub organisation.`);
+    if (b.role !== "viewer") await notify(this.sql, id, { roles: ["owner"], except: req.account.id }, `New ${b.role}: ${a.email}`, `${req.account.email} gave ${a.email} the ${b.role} role.`);
     return { ok: true };
   }
 
@@ -231,7 +249,7 @@ class OrgsController {
   async retire(@Param("id") id: string, @Param("did") did: string, @Req() req: AReq) {
     await membership(this.db, id, req.account.id, "admin");
     const d = await this.device(id, did);
-    await this.db.update(devices).set({ retiredAt: new Date(), tokenHash: `retired:${randomUUID()}` }).where(eq(devices.id, d.id));
+    await this.db.update(devices).set({ retiredAt: new Date(), tokenHash: `retired:${randomUUID()}`, prevTokenHash: null }).where(eq(devices.id, d.id));
     await audit(this.db, `account:${req.account.id}`, "device.retire", `device:${did}`, {}, id);
     return { ok: true };
   }
@@ -253,6 +271,8 @@ class OrgsController {
     const [p] = await this.db.insert(orgPolicies).values({ orgId: id, rev: next, packageIds: ids, note: b.note, createdBy: req.account.id }).onConflictDoNothing().returning({ rev: orgPolicies.rev });
     if (!p) throw new ConflictException("another draft was saved at the same time; reload");
     await audit(this.db, `account:${req.account.id}`, "policy.draft", `policy:${p.rev}`, { count: ids.length }, id);
+    await notify(this.sql, id, { roles: ["owner", "admin"], except: req.account.id }, `Policy revision ${p.rev} needs approval`,
+      `${req.account.email} drafted policy revision ${p.rev} (${ids.length} app(s)). It needs another owner or admin to approve it.`);
     return { rev: p.rev, approved: false };
   }
 
@@ -278,6 +298,8 @@ class OrgsController {
     if (!won) throw new ConflictException("already approved");
     await this.db.insert(orgRollouts).values({ orgId: id, policyRev: rev, previousRev: latest?.rev ?? null, stage: "pilot" });
     await audit(this.db, `account:${req.account.id}`, "policy.approve", `policy:${rev}`, { selfApproved: self }, id);
+    await notify(this.sql, id, { roles: ["owner", "admin"], except: req.account.id }, `Policy revision ${rev} approved${self ? " (self-approved)" : ""}`,
+      `${req.account.email} approved policy revision ${rev}${self ? ", which they drafted themselves" : ""}. Pilot devices get it first.`);
     return { rev, approved: true, selfApproved: self, rollout: "pilot" };
   }
 
@@ -299,6 +321,8 @@ class OrgsController {
     if (!b.force && (health.failed > 0 || health.reported === 0)) throw new ConflictException({ message: "pilot ring is not healthy yet", pilot: health });
     await this.setStage(r.id, "broad");
     await audit(this.db, `account:${req.account.id}`, "rollout.promote", `policy:${r.policyRev}`, { forced: b.force, pilot: health }, id);
+    await notify(this.sql, id, { roles: ["owner", "admin"], except: req.account.id }, `Policy revision ${r.policyRev} promoted to all devices${b.force ? " (forced)" : ""}`,
+      `${req.account.email} promoted policy revision ${r.policyRev} to every device${b.force ? ", overriding the pilot health check" : ""}.`);
     return { stage: "broad" };
   }
 
@@ -314,6 +338,8 @@ class OrgsController {
     if (b.enabled && !remoteInstallAllowed()) throw new ConflictException("remote installs are disabled on this server until the fleet security review is complete");
     await this.db.update(orgs).set({ remoteInstall: b.enabled }).where(eq(orgs.id, id));
     await audit(this.db, `account:${req.account.id}`, "org.remote_install", `org:${id}`, { enabled: b.enabled }, id);
+    await notify(this.sql, id, { roles: ["owner", "admin"], except: req.account.id }, `Remote installs turned ${b.enabled ? "on" : "off"}`,
+      `${req.account.email} turned remote installs ${b.enabled ? "on: enrolled PCs that opted in will install the approved policy" : "off: PCs only report"}.`);
     return { remoteInstall: b.enabled };
   }
 
@@ -384,9 +410,13 @@ class DeviceGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<FastifyRequest & { device?: Device; org?: Org }>();
     const token = String(req.headers.authorization ?? "").match(/^Bearer\s+(\S+)$/i)?.[1];
     if (!token) throw new UnauthorizedException();
-    const [row] = await this.db.select({ d: devices, o: orgs }).from(devices).innerJoin(orgs, eq(orgs.id, devices.orgId)).where(and(eq(devices.tokenHash, sha256(token)), isNull(devices.retiredAt)));
+    const h = sha256(token);
+    const [row] = await this.db.select({ d: devices, o: orgs }).from(devices).innerJoin(orgs, eq(orgs.id, devices.orgId))
+      .where(and(or(eq(devices.tokenHash, h), eq(devices.prevTokenHash, h)), isNull(devices.retiredAt)));
     if (!row) throw new UnauthorizedException();
-    req.device = row.d; req.org = row.o;
+    // First use of the new token retires the previous one: a copied old token stops working once the real device has moved on.
+    if (row.d.tokenHash === h && row.d.prevTokenHash) await this.db.update(devices).set({ prevTokenHash: null }).where(eq(devices.id, row.d.id));
+    req.device = row.d; req.org = row.o; (req as { viaPrevToken?: boolean }).viaPrevToken = row.d.tokenHash !== h;
     return true;
   }
 }
@@ -413,6 +443,20 @@ class DeviceController {
       await audit(tx, "device", "device.enroll", `device:${d.id}`, { label: b.label, ring: t.ring }, o.id);
       return { deviceId: d.id, deviceToken, orgName: o.name, ring: t.ring };
     });
+  }
+
+  /**
+   * Rotates the device token (the engine does this on every sync). The old token stays valid only until the new one is used, so a
+   * lost response never locks the device out, and a copied token goes stale as soon as the real device syncs again.
+   */
+  @Post("device/rotate") @HttpCode(200) @UseGuards(DeviceGuard)
+  async rotate(@Req() req: DReq) {
+    const deviceToken = newToken();
+    const viaPrev = (req as { viaPrevToken?: boolean }).viaPrevToken;
+    // Called with the previous token (the last rotation's answer was lost): replace the unused new token and keep the previous one.
+    await this.db.update(devices).set(viaPrev ? { tokenHash: sha256(deviceToken) } : { tokenHash: sha256(deviceToken), prevTokenHash: req.device.tokenHash })
+      .where(eq(devices.id, req.device.id));
+    return { deviceToken };
   }
 
   @Get("device/desired") @UseGuards(DeviceGuard)

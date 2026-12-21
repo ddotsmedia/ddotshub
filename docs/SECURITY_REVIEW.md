@@ -78,13 +78,13 @@ These are accepted for launch with remote installs off. They need a decision bef
    - **Recommendation:**
      - Move signing to an HSM or KMS.
      - Better still, have each org's approver sign a policy with a key the device pins at enrollment, so a server compromise can't add packages to a fleet.
-2. **Two-person approval can be defeated by a second account.**
+2. **Two-person approval can be defeated by a second account.** *(Partly mitigated since: owners and admins are now emailed about new admins, drafts, approvals (self-approvals flagged), forced promotions and the remote-install switch.)*
    - **Risk:** An admin can invite a second account they control (it only needs a confirmed email) and approve their own policy with it.
    - **Recommendation:**
      - Require approvers to have been members for some time.
      - Notify owners by email of every approval.
      - Or require an owner for approvals once the org has two owners.
-3. **Device token lifecycle.**
+3. **Device token lifecycle.** *(Partly addressed since: the engine rotates the token on every sync, and the previous token dies on first use of the new one. A thief who rotates first locks the real PC out, which shows up as a device that stops reporting; device key pairs remain the stronger fix.)*
    - **Risk:** Device tokens never expire and can't be rotated short of retire and re-enroll.
    - **Recommendation:** rotation on each sync, or short-lived tokens issued from a device key pair. That would also make a copied `state.db` useless.
 4. **Fleet agent placement.**

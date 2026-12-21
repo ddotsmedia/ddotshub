@@ -13,6 +13,8 @@ namespace Ddotshub.Engine.Fleet;
 public interface IFleetApi
 {
     Task<EnrollRes> EnrollAsync(EnrollReq req, CancellationToken ct = default);
+    /// <summary>New device token; the current one stays valid on the server only until the new one is first used.</summary>
+    Task<string> RotateAsync(string deviceToken, CancellationToken ct = default);
     Task<FleetDesired> DesiredAsync(string deviceToken, CancellationToken ct = default);
     Task ReportAsync(string deviceToken, DeviceReport report, CancellationToken ct = default);
     /// <summary>Signed plan JSON for this device; the server refuses unless remote installs are enabled.</summary>
@@ -32,6 +34,7 @@ public static class FleetCredentials
     }
     public static (string DeviceId, string Token, bool AllowRemote)? Load(StateStore s) =>
         s.GetSetting(IdKey) is { Length: > 0 } id && s.GetSetting(TokenKey) is { Length: > 0 } t ? (id, Unprotect(t), s.GetSetting(AllowKey) == "on") : null;
+    public static void SaveToken(StateStore s, string token) => s.SetSetting(TokenKey, Protect(token));
     public static void Clear(StateStore s) { foreach (var k in new[] { IdKey, TokenKey, OrgKey, AllowKey, ApiKey }) s.SetSetting(k, ""); }
 
     private static string Protect(string v) => OperatingSystem.IsWindows()
@@ -56,7 +59,11 @@ public sealed class FleetSync(IWinGet wg, IFleetApi api, IReleaseStatusClient st
 
     public async Task<FleetResult> RunAsync(CancellationToken ct = default)
     {
-        var cred = FleetCredentials.Load(store) ?? throw new InvalidOperationException("this PC is not enrolled; run `ddotshub-engine enroll --token …` first");
+        var loaded = FleetCredentials.Load(store) ?? throw new InvalidOperationException("this PC is not enrolled; run `ddotshub-engine enroll --token …` first");
+        // Rotate first and use the new token at once: that retires the old one on the server, so a copied token goes stale.
+        var fresh = await api.RotateAsync(loaded.Token, ct);
+        FleetCredentials.SaveToken(store, fresh);
+        var cred = loaded with { Token = fresh };
         var inv = await wg.ExportAsync(ct);
         var items = UpdateService.ToInstalled(inv);
         await api.ReportAsync(cred.Token, new DeviceReport(items, null), ct);

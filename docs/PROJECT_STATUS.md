@@ -58,3 +58,10 @@ dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 - Engine: `enroll`, `fleet-sync` (report-only unless server flag + org + device opt-in), `fleet-leave`.
 - Web: `/org` (devices, enrollment, policy, rollout, members, billing card only when `BILLING_ENABLED=true`, remote-install status, audit export).
 - Tests: API vitest 45, engine xunit 71, Playwright fleet/technician/account flows and axe on /org (local, fixture app).
+
+## Pre-launch hardening — 2026-12-21
+- Accounts: email verification, password reset and change behind a pluggable mailer (`SMTP_URL`; dev outbox otherwise). Migration `0006_account_email`.
+- Internal security review: `docs/SECURITY_REVIEW.md` (12 findings fixed, open risks listed for the external reviewer).
+- Technician logo upload (PNG/JPEG ≤ 40 KB) on approval pages and PDF reports. Migration `0007_tech_logo`.
+- Org email alerts for admin/owner changes, policy drafts and approvals, forced promotions and the remote-install switch.
+- Device token rotation on every `fleet-sync` (`POST /v1/fleet/device/rotate`). Migration `0008_device_token_rotation`.

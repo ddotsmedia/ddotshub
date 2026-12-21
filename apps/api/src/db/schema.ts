@@ -178,6 +178,8 @@ export const technicianProfiles = pgTable("technician_profiles", {
   businessName: text().notNull(),
   contact: text().notNull().default(""),
   brandColor: text().notNull().default("#2563eb"),
+  logoType: text(), // "image/png" | "image/jpeg", sniffed from the bytes
+  logoData: text(), // base64, at most 40 KB decoded
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -244,6 +246,7 @@ export const devices = pgTable("devices", {
   orgId: uuid().notNull().references(() => orgs.id, { onDelete: "cascade" }),
   label: text().notNull(),
   tokenHash: text().notNull().unique(),
+  prevTokenHash: text().unique(), // previous token after a rotation; valid only until the new token is first used
   ring: deviceRing().notNull().default("broad"),
   inventory: jsonb().notNull().default([]),
   lastResults: jsonb(),

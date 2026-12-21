@@ -1,7 +1,7 @@
 import PDFDocument from "pdfkit";
 
 export type ReportInput = {
-  business: { name: string; contact: string; color: string };
+  business: { name: string; contact: string; color: string; logo?: Buffer };
   job: { id: string; customerName: string; status: string; createdAt: Date; approvedAt: Date | null; approvedByName: string | null; handedOverAt: Date | null; revokedAt: Date | null; revokedBy: string | null };
   items: { name: string; version: string; scope: string }[];
   results: { sourceId: string; name?: string; state: string; detectedVersion: string | null; evidence: string }[] | null;
@@ -18,7 +18,13 @@ export function renderJobReport(r: ReportInput): Promise<Buffer> {
     doc.on("data", (c: Buffer) => chunks.push(c)).on("end", () => resolve(Buffer.concat(chunks))).on("error", reject);
     const color = safeColor(r.business.color);
     doc.rect(0, 0, doc.page.width, 70).fill(color);
-    doc.fillColor("#ffffff").fontSize(20).text(r.business.name, 50, 24, { width: doc.page.width - 100 });
+    let textX = 50;
+    if (r.business.logo) {
+      // The logo sits on a white tile so it reads on any brand colour. A logo pdfkit can't decode is skipped, never fatal.
+      try { doc.rect(44, 9, 132, 52).fill("#ffffff"); doc.image(r.business.logo, 50, 15, { fit: [120, 40], align: "center", valign: "center" }); textX = 190; }
+      catch { doc.rect(0, 0, doc.page.width, 70).fill(color); textX = 50; }
+    }
+    doc.fillColor("#ffffff").fontSize(20).text(r.business.name, textX, 24, { width: doc.page.width - textX - 50 });
     doc.fillColor("#111111").fontSize(10).text(r.business.contact || " ", 50, 84);
     doc.moveDown().fontSize(16).text("Software setup report");
     doc.fontSize(10).fillColor("#444444")
