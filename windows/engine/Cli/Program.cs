@@ -57,7 +57,7 @@ public static class Program
         return d;
     }
 
-    private static string Api(Dictionary<string, string?> a) => a.GetValueOrDefault("api") ?? Environment.GetEnvironmentVariable("DDH_API") ?? "http://127.0.0.1:3411";
+    private static string Api(Dictionary<string, string?> a) => a.GetValueOrDefault("api") ?? Environment.GetEnvironmentVariable("DDH_API") ?? "https://ddotshub.com";
 
     private static PlanRunner Build(Dictionary<string, string?> a, StateStore store, bool consent)
     {

@@ -14,7 +14,7 @@ Rules: ddotshub shares no Postgres/Redis/Meilisearch; on a port clash change ddo
 ## First deploy
 1. `sudo mkdir -p /opt/ddotshub && cd /opt/ddotshub`; copy `infra/docker-compose.yml`; write `.env` from secrets (`chmod 600 .env`). Keys: see `.env.example`.
 2. Add repo secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (environment `production`). Merge to `main` → CI → `deploy.yml` pushes `ghcr.io/ddotsmedia/ddotshub-{api,web}:<sha>`, SSHes in, `docker compose -p ddotshub pull && up -d`, health-checks `:3411/readyz` and `:3410/`, rolls back to `.last_tag` on failure.
-3. Nginx (only once DNS already points here): `envsubst '${DDOTSHUB_DOMAIN}' < ddotshub.conf.tmpl > /etc/nginx/sites-available/ddotshub.conf`, enable, `sudo nginx -t && sudo systemctl reload nginx`, then certbot `--nginx -d $DDOTSHUB_DOMAIN --redirect`.
+3. Nginx + TLS (only once DNS for ddotshub.com already points here): `DDOTSHUB_DOMAIN=ddotshub.com VPS_IP=<ip> CERTBOT_EMAIL=<email> bash infra/deploy/nginx-setup.sh` (adds only the ddotshub vhost, `nginx -t` before reload, certbot, before/after status check of every other site).
 4. Seed the first admin: `docker compose -p ddotshub exec -e ADMIN_EMAIL=… -e ADMIN_PASSWORD=… api node dist/scripts/seed-admin.js`. Never run `seed.js` in production (it refuses).
 
 ## Operations
