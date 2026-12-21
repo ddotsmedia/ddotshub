@@ -1,12 +1,13 @@
-import { Body, CanActivate, ConflictException, Controller, Delete, ExecutionContext, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req, Res, UnauthorizedException, UnprocessableEntityException, UseGuards } from "@nestjs/common";
+import { Body, CanActivate, ConflictException, Controller, Delete, ExecutionContext, Get, GoneException, HttpCode, HttpException, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req, Res, UnauthorizedException, UnprocessableEntityException, UseGuards } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import argon2 from "argon2";
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, sql } from "drizzle-orm";
-import { CollectionRevisionReq, CompareDeviceReq, CreateCollectionReq, DeleteAccountReq, ImportCollectionReq, LoginReq, RegisterReq, RenameCollectionReq,
+import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
+import { ChangePasswordReq, CollectionRevisionReq, CompareDeviceReq, CreateCollectionReq, DeleteAccountReq, ForgotPasswordReq, ImportCollectionReq, LoginReq, RegisterReq, RenameCollectionReq, ResetPasswordReq, VerifyEmailReq,
   type CollectionItemStatus, type InstalledItem } from "@ddotshub/contracts";
 import { InjectDb, InjectSql, type Db, type Sql } from "../../db/db.module.js";
-import { accountSessions, accounts, collectionRevisions, collections } from "../../db/schema.js";
+import { accountSessions, accountTokens, accounts, collectionRevisions, collections } from "../../db/schema.js";
+import { devOutboxReadable, readOutbox, sendMail } from "../../lib/mailer.js";
 import { audit } from "../../lib/audit.js";
 import { newToken, sha256 } from "../../lib/tokens.js";
 import { addHours } from "../../lib/time.js";
@@ -19,7 +20,9 @@ import { PlansService } from "../plans/plans.service.js";
 const COOKIE = "ddh_acct";
 const SESSION_DAYS = 30;
 const MAX_COLLECTIONS = 50;
-type Acct = { id: string; email: string };
+const TOKEN_HOURS = { verify: 48, reset: 1 } as const;
+const MAX_MAILS_PER_HOUR = 3;
+type Acct = { id: string; email: string; emailVerified: boolean };
 export type AReq = FastifyRequest & { account: Acct };
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 const uniq = (ids: string[]) => [...new Set(ids.map((s) => s.toLowerCase()))].sort();
@@ -31,10 +34,10 @@ export class AccountGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<FastifyRequest & { account?: Acct }>();
     const sid = req.cookies?.[COOKIE];
     if (!sid) throw new UnauthorizedException();
-    const [row] = await this.db.select({ id: accounts.id, email: accounts.email }).from(accountSessions)
+    const [row] = await this.db.select({ id: accounts.id, email: accounts.email, verifiedAt: accounts.emailVerifiedAt }).from(accountSessions)
       .innerJoin(accounts, eq(accounts.id, accountSessions.accountId)).where(and(eq(accountSessions.idHash, sha256(sid)), gt(accountSessions.expiresAt, new Date())));
     if (!row) throw new UnauthorizedException();
-    req.account = row;
+    req.account = { id: row.id, email: row.email, emailVerified: !!row.verifiedAt };
     return true;
   }
 }
@@ -49,13 +52,39 @@ class AccountController {
     res.setCookie(COOKIE, sid, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", maxAge: SESSION_DAYS * 86400 });
   }
 
+  /** Issues a one-time link and mails it. At most 3 of each kind per account per hour; returns false when throttled. */
+  private async mailLink(a: { id: string; email: string }, kind: "verify" | "reset") {
+    const [{ n }] = await this.db.select({ n: count() }).from(accountTokens)
+      .where(and(eq(accountTokens.accountId, a.id), eq(accountTokens.kind, kind), gt(accountTokens.createdAt, addHours(new Date(), -1))));
+    if (n >= MAX_MAILS_PER_HOUR) return false;
+    const token = newToken();
+    await this.db.insert(accountTokens).values({ tokenHash: sha256(token), accountId: a.id, kind, expiresAt: addHours(new Date(), TOKEN_HOURS[kind]) });
+    const base = process.env.PUBLIC_BASE_URL ?? "https://ddotshub.com";
+    const link = `${base}/account/${kind === "verify" ? "verify" : "reset"}?t=${token}`;
+    const text = kind === "verify"
+      ? `Confirm your ddotshub email address by opening this link within 48 hours:\n\n${link}\n\nIf you did not create a ddotshub account, ignore this email.`
+      : `Reset your ddotshub password by opening this link within 1 hour:\n\n${link}\n\nIf you did not ask for this, ignore this email. Your password stays the same.`;
+    await sendMail({ to: a.email, subject: kind === "verify" ? "Confirm your ddotshub email" : "Reset your ddotshub password", text });
+    await audit(this.db, `account:${a.id}`, kind === "verify" ? "account.verify_sent" : "account.reset_sent", `account:${a.id}`);
+    return true;
+  }
+
+  /** Marks a one-time token used, atomically. Returns its account, or null if it is unknown, used, expired or of another kind. */
+  private async useToken(token: string, kind: "verify" | "reset") {
+    const [t] = await this.db.update(accountTokens).set({ usedAt: new Date() })
+      .where(and(eq(accountTokens.tokenHash, sha256(token)), eq(accountTokens.kind, kind), isNull(accountTokens.usedAt), gt(accountTokens.expiresAt, new Date())))
+      .returning({ accountId: accountTokens.accountId });
+    return t?.accountId ?? null;
+  }
+
   @Post("register") @HttpCode(201)
   async register(@Body(new ZodPipe(RegisterReq)) b: RegisterReq, @Res({ passthrough: true }) res: FastifyReply) {
     const pwHash = await argon2.hash(b.password, { type: argon2.argon2id });
     const [row] = await this.db.insert(accounts).values({ email: b.email.toLowerCase(), pwHash }).onConflictDoNothing().returning({ id: accounts.id, email: accounts.email });
     if (!row) throw new ConflictException("cannot register with this email; sign in instead");
     await this.startSession(res, row.id);
-    return row;
+    await this.mailLink(row, "verify").catch(() => false); // a mail outage must not block sign-up; the user can resend
+    return { ...row, emailVerified: false };
   }
 
   @Post("login") @HttpCode(200)
@@ -64,7 +93,7 @@ class AccountController {
     const ok = a ? await argon2.verify(a.pwHash, b.password) : (await argon2.hash("timing-equaliser"), false);
     if (!a || !ok) throw new UnauthorizedException("email or password is incorrect");
     await this.startSession(res, a.id);
-    return { id: a.id, email: a.email };
+    return { id: a.id, email: a.email, emailVerified: !!a.emailVerifiedAt };
   }
 
   @Post("logout") @HttpCode(200) @UseGuards(AccountGuard)
@@ -75,6 +104,65 @@ class AccountController {
   }
 
   @Get("me") @UseGuards(AccountGuard) me(@Req() req: AReq) { return req.account; }
+
+  @Post("verify/send") @HttpCode(200) @UseGuards(AccountGuard)
+  async resendVerify(@Req() req: AReq) {
+    if (req.account.emailVerified) return { sent: false, verified: true };
+    if (!(await this.mailLink(req.account, "verify"))) throw new HttpException("too many emails sent; try again in an hour", 429);
+    return { sent: true };
+  }
+
+  @Post("verify") @HttpCode(200)
+  async verify(@Body(new ZodPipe(VerifyEmailReq)) b: VerifyEmailReq) {
+    const id = await this.useToken(b.token, "verify");
+    if (!id) throw new GoneException("this link is invalid, already used or expired; sign in and send a new one");
+    await this.db.update(accounts).set({ emailVerifiedAt: new Date() }).where(and(eq(accounts.id, id), isNull(accounts.emailVerifiedAt)));
+    await audit(this.db, `account:${id}`, "account.verified", `account:${id}`);
+    return { verified: true };
+  }
+
+  /** Always answers the same way, so it does not reveal which emails have accounts. */
+  @Post("password/forgot") @HttpCode(200)
+  async forgot(@Body(new ZodPipe(ForgotPasswordReq)) b: ForgotPasswordReq) {
+    const a = await this.db.query.accounts.findFirst({ where: eq(accounts.email, b.email.toLowerCase()) });
+    if (a) await this.mailLink(a, "reset").catch(() => false);
+    return { ok: true, message: "If an account uses this email, a reset link is on its way. It works for 1 hour." };
+  }
+
+  /** Sets a new password, signs out every session and voids other reset links. Proves the inbox, so it also verifies the email. */
+  @Post("password/reset") @HttpCode(200)
+  async reset(@Body(new ZodPipe(ResetPasswordReq)) b: ResetPasswordReq) {
+    const id = await this.useToken(b.token, "reset");
+    if (!id) throw new GoneException("this reset link is invalid, already used or expired; ask for a new one");
+    const pwHash = await argon2.hash(b.password, { type: argon2.argon2id });
+    await this.db.transaction(async (tx) => {
+      await tx.update(accounts).set({ pwHash, emailVerifiedAt: sql`coalesce(${accounts.emailVerifiedAt}, now())` }).where(eq(accounts.id, id));
+      await tx.delete(accountSessions).where(eq(accountSessions.accountId, id));
+      await tx.update(accountTokens).set({ usedAt: new Date() }).where(and(eq(accountTokens.accountId, id), eq(accountTokens.kind, "reset"), isNull(accountTokens.usedAt)));
+    });
+    await audit(this.db, `account:${id}`, "account.password_reset", `account:${id}`);
+    return { ok: true };
+  }
+
+  /** Changes the password with the current one; signs out every other session. */
+  @Post("password/change") @HttpCode(200) @UseGuards(AccountGuard)
+  async change(@Body(new ZodPipe(ChangePasswordReq)) b: ChangePasswordReq, @Req() req: AReq) {
+    const a = await this.db.query.accounts.findFirst({ where: eq(accounts.id, req.account.id) });
+    if (!a || !(await argon2.verify(a.pwHash, b.current))) throw new UnauthorizedException("current password is incorrect");
+    const pwHash = await argon2.hash(b.password, { type: argon2.argon2id });
+    const keep = sha256(req.cookies[COOKIE]!);
+    await this.db.update(accounts).set({ pwHash }).where(eq(accounts.id, a.id));
+    await this.db.delete(accountSessions).where(and(eq(accountSessions.accountId, a.id), sql`${accountSessions.idHash} <> ${keep}`));
+    await audit(this.db, `account:${a.id}`, "account.password_change", `account:${a.id}`);
+    return { ok: true };
+  }
+
+  /** Dev only (MAIL_DEV_OUTBOX=true, never in production, no SMTP): the latest mails to an address, for local testing. */
+  @Get("dev-outbox")
+  devOutbox(@Query("to") to?: string) {
+    if (!devOutboxReadable()) throw new NotFoundException();
+    return readOutbox(to);
+  }
 
   /** Deletes the account, its sessions, collections and revisions (cascade). Requires the password again. */
   @Post("delete") @HttpCode(200) @UseGuards(AccountGuard)

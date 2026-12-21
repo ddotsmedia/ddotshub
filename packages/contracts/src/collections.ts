@@ -5,6 +5,10 @@ import { InstalledItem } from "./updates.js";
 export const RegisterReq = z.object({ email: z.email().max(200), password: z.string().min(12).max(200) });
 export const LoginReq = z.object({ email: z.email().max(200), password: z.string().min(1).max(200) });
 export const DeleteAccountReq = z.object({ password: z.string().min(1).max(200) });
+export const ForgotPasswordReq = z.object({ email: z.email().max(200) });
+export const ResetPasswordReq = z.object({ token: z.string().min(20).max(100), password: z.string().min(12).max(200) });
+export const VerifyEmailReq = z.object({ token: z.string().min(20).max(100) });
+export const ChangePasswordReq = z.object({ current: z.string().min(1).max(200), password: z.string().min(12).max(200) });
 
 export const CollectionName = z.string().trim().min(1).max(80);
 export const CreateCollectionReq = z.object({ name: CollectionName, packageIds: z.array(z.uuid()).min(1).max(50), note: z.string().max(200).default("") });
@@ -21,6 +25,10 @@ export const CollectionItemStatus = z.enum(["missing", "update_available", "curr
 export type RegisterReq = z.infer<typeof RegisterReq>;
 export type LoginReq = z.infer<typeof LoginReq>;
 export type DeleteAccountReq = z.infer<typeof DeleteAccountReq>;
+export type ForgotPasswordReq = z.infer<typeof ForgotPasswordReq>;
+export type ResetPasswordReq = z.infer<typeof ResetPasswordReq>;
+export type VerifyEmailReq = z.infer<typeof VerifyEmailReq>;
+export type ChangePasswordReq = z.infer<typeof ChangePasswordReq>;
 export type CreateCollectionReq = z.infer<typeof CreateCollectionReq>;
 export type RenameCollectionReq = z.infer<typeof RenameCollectionReq>;
 export type CollectionRevisionReq = z.infer<typeof CollectionRevisionReq>;

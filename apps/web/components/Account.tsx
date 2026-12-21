@@ -5,7 +5,7 @@ import { useBasket, type BasketItem } from "@/lib/basket";
 import { formatCode } from "@/lib/format";
 import type { LookupApp } from "@/lib/types";
 
-type Me = { id: string; email: string };
+type Me = { id: string; email: string; emailVerified: boolean };
 type CollectionRow = { id: string; name: string; rev: number; count: number; updated_at: string };
 type Rev = { rev: number; packageIds: string[]; note: string; createdAt: string };
 type Collection = { id: string; name: string; latest: Rev; revisions: Rev[] };
@@ -31,23 +31,29 @@ export function Account() {
 }
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [err, setErr] = useState("");
+  const [info, setInfo] = useState("");
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    try { await call(`/v1/account/${mode}`, "POST", { email: f.get("email"), password: f.get("password") }); onDone(); }
-    catch (x) { setErr((x as Error).message); }
+    try {
+      if (mode === "forgot") { setInfo((await call<{ message: string }>("/v1/account/password/forgot", "POST", { email: f.get("email") })).message); return; }
+      await call(`/v1/account/${mode}`, "POST", { email: f.get("email"), password: f.get("password") }); onDone();
+    } catch (x) { setErr((x as Error).message); }
   }
+  const go = (m: typeof mode) => { setErr(""); setInfo(""); setMode(m); };
   return (
     <form onSubmit={submit} className="flex max-w-sm flex-col gap-3" data-testid="account-form">
-      <h2 className="font-display text-lg font-semibold">{mode === "login" ? "Sign in" : "Create an account"}</h2>
+      <h2 className="font-display text-lg font-semibold">{mode === "login" ? "Sign in" : mode === "register" ? "Create an account" : "Reset your password"}</h2>
       <label className="flex flex-col gap-1 text-sm">Email<input name="email" type="email" required autoComplete="username" className={input} /></label>
-      <label className="flex flex-col gap-1 text-sm">Password{mode === "register" && " (at least 12 characters)"}
-        <input name="password" type="password" required minLength={mode === "register" ? 12 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} className={input} /></label>
+      {mode !== "forgot" && <label className="flex flex-col gap-1 text-sm">Password{mode === "register" && " (at least 12 characters)"}
+        <input name="password" type="password" required minLength={mode === "register" ? 12 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} className={input} /></label>}
       {err && <p role="alert" className="text-sm text-danger">{err}</p>}
-      <button className="rounded-ddh bg-accent px-4 py-2 font-medium text-accent-fg">{mode === "login" ? "Sign in" : "Create account"}</button>
-      <button type="button" className="text-sm underline" onClick={() => { setErr(""); setMode(mode === "login" ? "register" : "login"); }}>
+      {info && <p role="status" className="text-sm" data-testid="forgot-info">{info}</p>}
+      <button className="rounded-ddh bg-accent px-4 py-2 font-medium text-accent-fg">{mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Email me a reset link"}</button>
+      {mode === "login" && <button type="button" className="text-sm underline" onClick={() => go("forgot")}>Forgot your password?</button>}
+      <button type="button" className="text-sm underline" onClick={() => go(mode === "login" ? "register" : "login")}>
         {mode === "login" ? "New here? Create an account" : "Have an account? Sign in"}</button>
     </form>
   );
@@ -72,6 +78,7 @@ function Signed({ me }: { me: Me }) {
     <div className="flex flex-col gap-5">
       <p className="text-sm">Signed in as <strong>{me.email}</strong>.{" "}
         <button type="button" className="underline" onClick={async () => { await call("/v1/account/logout", "POST", {}); qc.invalidateQueries(); }}>Sign out</button></p>
+      {!me.emailVerified && <VerifyBanner />}
       <section className="flex flex-col gap-2 rounded-ddh border border-line bg-surface p-4" aria-labelledby="save-h">
         <h2 id="save-h" className="font-display text-lg font-semibold">Save your current selection</h2>
         <p className="text-sm text-muted">{basket.items.length} app(s) selected.</p>
@@ -88,6 +95,7 @@ function Signed({ me }: { me: Me }) {
         {list.data?.map((c) => <CollectionCard key={c.id} row={c} />)}
       </section>
       <ImportPc onDone={() => qc.invalidateQueries({ queryKey: ["collections"] })} />
+      <ChangePassword />
       <details className="text-sm">
         <summary className="text-danger">Delete account and all collections</summary>
         <form onSubmit={deleteAccount} className="mt-2 flex flex-wrap items-end gap-2">
@@ -169,6 +177,40 @@ function ImportPc({ onDone }: { onDone: () => void }) {
       <textarea id="inv" value={text} onChange={(e) => setText(e.target.value)} rows={4} className={`${input} mt-2 w-full font-mono`} />
       <button type="button" disabled={!text.trim()} onClick={run} className={`${btn} mt-2`}>Import</button>
       {msg && <p role="status" className="mt-2">{msg}</p>}
+    </details>
+  );
+}
+
+function VerifyBanner() {
+  const [msg, setMsg] = useState("");
+  async function resend() {
+    try { await call("/v1/account/verify/send", "POST", {}); setMsg("Sent. Check your inbox for the new link."); } catch (x) { setMsg((x as Error).message); }
+  }
+  return (
+    <p role="status" className="rounded-ddh border border-warn p-3 text-sm" data-testid="verify-banner">
+      Please confirm your email address with the link we sent you. It lets you reset your password and be added to organisations.{" "}
+      <button type="button" className="underline" onClick={resend}>Send a new link</button>{msg && <> {msg}</>}
+    </p>
+  );
+}
+
+function ChangePassword() {
+  const [msg, setMsg] = useState("");
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget, f = new FormData(form);
+    try { await call("/v1/account/password/change", "POST", { current: f.get("current"), password: f.get("password") }); form.reset(); setMsg("Password changed. Other devices were signed out."); }
+    catch (x) { setMsg((x as Error).message); }
+  }
+  return (
+    <details className="text-sm">
+      <summary>Change password</summary>
+      <form onSubmit={submit} className="mt-2 flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1">Current password<input name="current" type="password" required autoComplete="current-password" className={input} /></label>
+        <label className="flex flex-col gap-1">New password (at least 12 characters)<input name="password" type="password" required minLength={12} autoComplete="new-password" className={input} /></label>
+        <button className={btn}>Change password</button>
+        {msg && <p role="status" className="w-full">{msg}</p>}
+      </form>
     </details>
   );
 }

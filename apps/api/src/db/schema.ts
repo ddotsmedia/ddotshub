@@ -134,8 +134,19 @@ export const accounts = pgTable("accounts", {
   id: uuid().primaryKey().defaultRandom(),
   email: text().notNull().unique(),
   pwHash: text().notNull(),
+  emailVerifiedAt: timestamp({ withTimezone: true }),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One-time email links (verify address, reset password). Only the SHA-256 of the token is stored. */
+export const accountTokens = pgTable("account_tokens", {
+  tokenHash: text().primaryKey(),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  kind: text().notNull(), // "verify" | "reset"
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  usedAt: timestamp({ withTimezone: true }),
+}, (t) => [index().on(t.accountId, t.kind, t.createdAt)]);
 
 export const accountSessions = pgTable("account_sessions", {
   idHash: text().primaryKey(),

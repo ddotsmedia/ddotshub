@@ -46,7 +46,7 @@ jobs:
           ADMIN_EMAIL=admin@ci.local ADMIN_PASSWORD=ci-password-123456 node --env-file=../../.env.local dist/scripts/seed-admin.js
       - name: Start API + web
         run: |
-          (cd apps/api && WORKER_ENABLED=false LOG_FILE=$RUNNER_TEMP/api.log nohup node --env-file=../../.env.local dist/src/main.js > $RUNNER_TEMP/api.out 2>&1 &)
+          (cd apps/api && MAIL_DEV_OUTBOX=true RATE_LIMIT_MAX=120 WORKER_ENABLED=false LOG_FILE=$RUNNER_TEMP/api.log nohup node --env-file=../../.env.local dist/src/main.js > $RUNNER_TEMP/api.out 2>&1 &)
           (cd apps/web && nohup pnpm start > $RUNNER_TEMP/web.out 2>&1 &)
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3411/readyz >/dev/null && curl -fsS -o /dev/null http://127.0.0.1:3410/ && break; sleep 1; done
       - name: Playwright (360/768/1440, keyboard, axe)

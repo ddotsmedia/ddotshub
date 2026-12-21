@@ -171,3 +171,40 @@ test("fleet: create an org, enrollment token, draft and self-approve a policy", 
   await expect(page.getByTestId("rollout-stage")).toContainText("pilot");
   await expect(page.getByTestId("billing")).toHaveCount(0); // launch is free: no plans or pricing shown
 });
+
+test("account email: confirm the address, then reset a forgotten password", async ({ page }) => {
+  const email = `mail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@t.local`;
+  const link = async (kind: "verify" | "reset") => {
+    const box = await (await page.request.get(`/v1/account/dev-outbox?to=${encodeURIComponent(email)}`)).json();
+    const m = box.map((e: { text: string }) => e.text.match(new RegExp(`/account/${kind}\\?t=[\\w-]+`))).find(Boolean);
+    expect(m).toBeTruthy();
+    return m[0] as string;
+  };
+  await page.goto("/account");
+  await page.getByRole("button", { name: "New here? Create an account" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel(/Password/).fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByTestId("verify-banner")).toBeVisible();
+  await page.goto(await link("verify"));
+  await page.getByTestId("verify-btn").click();
+  await expect(page.getByTestId("verify-done")).toBeVisible();
+  await page.goto("/account");
+  await expect(page.getByText("Signed in as")).toBeVisible();
+  await expect(page.getByTestId("verify-banner")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Forgot your password?" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Email me a reset link" }).click();
+  await expect(page.getByTestId("forgot-info")).toContainText("If an account uses this email");
+  await page.goto(await link("reset"));
+  await page.getByLabel("New password (at least 12 characters)").fill("a new strong passphrase");
+  await page.getByLabel("Repeat new password").fill("a new strong passphrase");
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await expect(page.getByTestId("reset-done")).toBeVisible();
+  await page.goto("/account");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel(/Password/).fill("a new strong passphrase");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Signed in as")).toBeVisible();
+});

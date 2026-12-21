@@ -44,7 +44,7 @@ dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 - Web: `/account` — sign in or create an account, save the selection as a collection, load it back, save new revisions, history, create an install plan (handoff code), import an old PC, delete account.
 - Engine: `inventory --json`, `schedule --day --at [--auto-install] | --off`, `scheduled-run`. Client Settings: weekly check toggle and automatic user-scope installs.
 - Tests: API vitest 32, contracts 9, engine xunit 63, Playwright account flow + axe on /account (run locally with a fixture app).
-- Not done: email verification and password reset (no mail provider), and the Phase 2 items still in BLOCKED.md.
+- Email verification, password reset and change are built (`/v1/account/verify`, `/password/forgot|reset|change`, web `/account/verify`, `/account/reset`). Real sending waits for `SMTP_URL`; see BLOCKED.md.
 
 ## Phase 4 (Technician) — built 2026-12-21
 - API: `/v1/tech` (profile, jobs, plan, handover, revoke, report.pdf), `/v1/approve/{token}` (customer view, approve/decline, revoke), `/v1/jobs/{id}/results`, `/v1/plans/{id}/revoked`. Migration `0004_technician_jobs`.
