@@ -88,3 +88,14 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 - [tech] Results reach the job through a job token issued at handoff (not the 30-minute plan token, since installs can take longer); the upload is refused after handover or revocation.
 - [tech] Branded PDF report: business header in the brand colour, customer, approval name and time, approved apps, per-app results (simulated/live-ci marked), handover/revocation time. Generated on request with pdfkit; not stored. No logo upload yet — avoids file storage and image validation.
 - [tech] No pricing, invoicing or customer contact data beyond the name the technician types — plan keeps billing for Phase 5.
+
+## Phase 5 (Fleet)
+- [fleet] Orgs are owned by personal accounts with roles owner > admin > viewer. Members are added by the email of an existing ddotshub account; there are no invitation emails because no mail provider is set up.
+- [fleet] Every org route checks membership and answers 404 to non-members, so an org's existence is never disclosed (cross-org denial tests cover every route). Device tokens only see their own org.
+- [fleet] Enrollment tokens are 32 random bytes, hashed, shown once, with a ring (pilot or broad), max uses (default 25) and expiry (default 7 days). Enrolling returns a device token. On Windows it is stored with DPAPI in machine scope, so a SYSTEM task can use it. Retiring a device kills its token and frees its seat.
+- [fleet] Policy approval needs a second owner or admin. A sole admin may self-approve, and that is recorded (`self_approved`) and audited.
+- [fleet] Approving a policy starts a staged rollout: pilot devices get the new revision, while broad devices stay on the previous one. Promotion needs at least one reporting pilot device and no failed or unconfirmed pilot results; `force` overrides this and is audited. Pause and resume are supported.
+- [fleet] Remote installs need three switches: the `FLEET_REMOTE_INSTALL=true` server flag (default false, kept off until the plan's separate security review), the owner turning them on for the org, and the PC opting in at enrollment (`--allow-remote-install`). Without all three, `fleet-sync` only reports inventory and compliance. When they are all on, installs go through a fresh signed plan with all the normal checks.
+- [billing] Billing is test mode only. Plans are free (5 devices) and team (250 devices), with a placeholder price of AED 10 per device per month for estimates. Seat limits are enforced and nothing is charged. A real provider and real pricing are still to be decided.
+- [audit] `audit_log.org_id` scopes events to an org. The CSV export covers that org only, defaults to 90 days, and neutralises spreadsheet formula injection (cells starting with = + - @ get a leading ').
+- [fleet] A sole owner can't delete their account while they own an org. Deleting an org removes its devices, tokens, policies and rollouts, and keeps its audit trail.

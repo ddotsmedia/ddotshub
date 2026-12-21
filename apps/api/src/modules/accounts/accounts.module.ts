@@ -2,7 +2,7 @@ import { Body, CanActivate, ConflictException, Controller, Delete, ExecutionCont
 import type { FastifyReply, FastifyRequest } from "fastify";
 import argon2 from "argon2";
 import { randomUUID } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { CollectionRevisionReq, CompareDeviceReq, CreateCollectionReq, DeleteAccountReq, ImportCollectionReq, LoginReq, RegisterReq, RenameCollectionReq,
   type CollectionItemStatus, type InstalledItem } from "@ddotshub/contracts";
 import { InjectDb, InjectSql, type Db, type Sql } from "../../db/db.module.js";
@@ -81,6 +81,9 @@ class AccountController {
   async remove(@Body(new ZodPipe(DeleteAccountReq)) b: DeleteAccountReq, @Req() req: AReq, @Res({ passthrough: true }) res: FastifyReply) {
     const a = await this.db.query.accounts.findFirst({ where: eq(accounts.id, req.account.id) });
     if (!a || !(await argon2.verify(a.pwHash, b.password))) throw new UnauthorizedException("password is incorrect");
+    const [sole] = await this.db.execute(sql`select o.name from orgs o join org_members m on m.org_id = o.id and m.account_id = ${a.id} and m.role = 'owner'
+      where (select count(*) from org_members x where x.org_id = o.id and x.role = 'owner') = 1 limit 1`) as unknown as { name: string }[];
+    if (sole) throw new ConflictException(`you are the only owner of "${sole.name}"; add another owner or delete the organisation first`);
     await this.db.delete(accounts).where(eq(accounts.id, a.id));
     await audit(this.db, "account", "account.delete", `account:${a.id}`); // no email kept
     res.clearCookie(COOKIE, { path: "/" });

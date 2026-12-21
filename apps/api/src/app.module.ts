@@ -11,6 +11,7 @@ import { JobsModule } from "./jobs/jobs.module.js";
 import { UpdatesModule } from "./modules/updates/updates.module.js";
 import { AccountsModule } from "./modules/accounts/accounts.module.js";
 import { TechModule } from "./modules/tech/tech.module.js";
+import { FleetModule } from "./modules/fleet/fleet.module.js";
 
-@Module({ imports: [DbModule, HealthModule, AppsModule, PacksModule, PlansModule, HandoffModule, ReleasesModule, AdminModule, UpdatesModule, AccountsModule, TechModule, JobsModule] })
+@Module({ imports: [DbModule, HealthModule, AppsModule, PacksModule, PlansModule, HandoffModule, ReleasesModule, AdminModule, UpdatesModule, AccountsModule, TechModule, FleetModule, JobsModule] })
 export class AppModule {}

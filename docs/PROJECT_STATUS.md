@@ -52,3 +52,9 @@ dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 - Web: `/tech` (profile, new job from selection, jobs with install code, hand over, revoke, PDF) and `/approve/{token}` for customers.
 - Tests: API vitest 37, engine xunit 66, Playwright technician + account flows and axe on /tech (local, fixture app).
 - Repair-shop interviews (plan §5 Phase 4) were not done; defaults are listed in ASSUMPTIONS.md under Phase 4.
+
+## Phase 5 (Fleet) — built 2026-12-21
+- API: `/v1/orgs` (create, delete, members, enrollment tokens, devices with compliance, policies with approval, staged rollout, remote-install setting, test-mode billing, audit CSV) and `/v1/fleet` (enroll, device desired/report/plan). Migration `0005_fleet`.
+- Engine: `enroll`, `fleet-sync` (report-only unless server flag + org + device opt-in), `fleet-leave`.
+- Web: `/org` (devices, enrollment, policy, rollout, members, billing in test mode, remote-install status, audit export).
+- Tests: API vitest 45, engine xunit 71, Playwright fleet/technician/account flows and axe on /org (local, fixture app).

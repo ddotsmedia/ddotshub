@@ -14,10 +14,12 @@ mkdirSync(csDir, { recursive: true });
 
 const SCHEMAS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanReq", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus", "AppSummary",
   "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload", "CreateClientReleaseReq",
-  "RegisterReq", "CreateCollectionReq", "CollectionRevisionReq", "ImportCollectionReq", "CompareDeviceReq"];
+  "RegisterReq", "CreateCollectionReq", "CollectionRevisionReq", "ImportCollectionReq", "CompareDeviceReq",
+  "EnrollReq", "EnrollRes", "DesiredItem", "FleetDesired", "DeviceReport"];
 const CS_RECORDS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus",
-  "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload"];
-const CS_ENUMS = ["Arch", "Scope", "ApprovalState", "ItemState", "Evidence", "UpdateStatus", "ClientChannel"];
+  "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload",
+  "EnrollReq", "EnrollRes", "DesiredItem", "FleetDesired", "DeviceReport"];
+const CS_ENUMS = ["Arch", "Scope", "ApprovalState", "ItemState", "Evidence", "UpdateStatus", "ClientChannel", "DeviceRing"];
 
 for (const name of SCHEMAS) {
   const js = z.toJSONSchema(C[name] as z.ZodType, { target: "draft-2020-12", io: "input" });

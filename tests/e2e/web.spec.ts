@@ -98,10 +98,10 @@ test("private pages are noindex and robots disallows them", async ({ page, reque
   await page.goto("/setup");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   const robots = await (await request.get("/robots.txt")).text();
-  for (const p of ["/setup", "/admin", "/p/", "/account", "/tech", "/approve/"]) expect(robots).toContain(`Disallow: ${p}`);
+  for (const p of ["/setup", "/admin", "/p/", "/account", "/tech", "/approve/", "/org"]) expect(robots).toContain(`Disallow: ${p}`);
 });
 
-for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin", "/account", "/tech"]) {
+for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin", "/account", "/tech", "/org"]) {
   test(`axe: no serious or critical violations on ${path}`, async ({ page }) => {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
@@ -150,4 +150,24 @@ test("technician: customer approves via the link, technician gets a code", async
   await page.goto("/tech");
   await page.getByTestId("job").first().getByTestId("job-plan").click();
   await expect(page.getByTestId("job-code")).toHaveText(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+});
+
+test("fleet: create an org, enrollment token, draft and self-approve a policy", async ({ page }) => {
+  await page.goto("/apps/7-zip");
+  await page.getByRole("button", { name: "Add to selection" }).click();
+  await page.goto("/account");
+  await page.getByRole("button", { name: "New here? Create an account" }).click();
+  await page.getByLabel("Email").fill(`fleet-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@t.local`);
+  await page.getByLabel(/Password/).fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Signed in as")).toBeVisible();
+  await page.goto("/org");
+  await page.getByLabel("New organisation name").fill("Acme Fleet");
+  await page.getByTestId("create-org").click();
+  await page.getByTestId("new-token").click();
+  await expect(page.getByTestId("enroll-cmd")).toContainText("ddotshub-engine enroll --token");
+  await page.getByTestId("draft-policy").click();
+  await page.getByTestId("approve-policy").click();
+  await expect(page.getByTestId("rollout-stage")).toContainText("pilot");
+  await expect(page.getByTestId("billing")).toContainText("free plan");
 });

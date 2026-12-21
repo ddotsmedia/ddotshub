@@ -1,0 +1,81 @@
+using Ddotshub.Engine.Contracts;
+using Ddotshub.Engine.Fleet;
+
+namespace Ddotshub.Engine.Tests;
+
+sealed class FakeFleet(TestSigner signer, FleetDesired desired) : IFleetApi
+{
+    public List<DeviceReport> Reports { get; } = [];
+    public int PlanCalls { get; private set; }
+    public Task<EnrollRes> EnrollAsync(EnrollReq req, CancellationToken ct = default) => Task.FromResult(new EnrollRes(Guid.NewGuid().ToString(), "tok-" + req.Token, "Acme", "pilot"));
+    public Task<FleetDesired> DesiredAsync(string t, CancellationToken ct = default) => Task.FromResult(desired);
+    public Task ReportAsync(string t, DeviceReport r, CancellationToken ct = default) { Reports.Add(r); return Task.CompletedTask; }
+    public Task<string> DevicePlanAsync(string t, CancellationToken ct = default)
+    {
+        PlanCalls++;
+        return Task.FromResult(signer.Sign(desired.Items.Select(i => TestSigner.Item(i.SourceId, i.Version!)).ToArray()));
+    }
+}
+
+public class FleetTests
+{
+    private static FleetDesired Want(bool remote) => new("Acme", "pilot", 3, [new DesiredItem(Guid.NewGuid().ToString(), "7zip.7zip", "7-Zip", "24.09"), new DesiredItem(Guid.NewGuid().ToString(), "VideoLAN.VLC", "VLC", "3.0.21")], remote);
+
+    private static async Task<(FleetResult R, FakeFleet Api, Harness H)> Sync(bool serverRemote, bool deviceAllows, bool enrolled = true)
+    {
+        var h = new Harness();
+        h.WinGet.Installed["7zip.7zip"] = "23.01";
+        var api = new FakeFleet(h.Signer, Want(serverRemote));
+        if (enrolled) FleetCredentials.Save(h.Store, await api.EnrollAsync(new EnrollReq(new string('a', 32), "PC")), deviceAllows);
+        var r = await new FleetSync(h.WinGet, api, h.Status, h.Store, h.Signer.Keys) { Now = () => TestSigner.Now, RequireWindows = false }.RunAsync();
+        return (r, api, h);
+    }
+
+    [Fact]
+    public async Task Report_only_by_default()
+    {
+        var (r, api, h) = await Sync(serverRemote: false, deviceAllows: true);
+        using (h)
+        {
+            Assert.Equal((1, 1, 0), (r.Missing, r.Outdated, r.Ok));
+            Assert.Equal(0, api.PlanCalls); Assert.Empty(h.WinGet.InstallCalls);
+            Assert.Equal([new InstalledItem("7zip.7zip", "23.01")], Assert.Single(api.Reports).Inventory);
+        }
+    }
+
+    [Fact]
+    public async Task Device_must_opt_in_even_when_the_org_enables_remote_installs()
+    {
+        var (r, api, h) = await Sync(serverRemote: true, deviceAllows: false);
+        using (h) { Assert.False(r.RemoteInstall); Assert.Equal(0, api.PlanCalls); Assert.Empty(h.WinGet.InstallCalls); }
+    }
+
+    [Fact]
+    public async Task Remote_install_runs_through_a_signed_plan_and_reports_results()
+    {
+        var (r, api, h) = await Sync(serverRemote: true, deviceAllows: true);
+        using (h)
+        {
+            Assert.Equal(1, api.PlanCalls);
+            Assert.Equal(["7zip.7zip", "VideoLAN.VLC"], h.WinGet.InstallCalls);
+            Assert.Equal(2, api.Reports.Count); Assert.NotNull(api.Reports[1].Results);
+            Assert.All(r.Installed!.Items, i => Assert.Equal("installed", i.State));
+        }
+    }
+
+    [Fact]
+    public async Task Not_enrolled_is_an_error() => await Assert.ThrowsAsync<InvalidOperationException>(async () => { var (_, _, h) = await Sync(false, false, enrolled: false); h.Dispose(); });
+
+    [Fact]
+    public void Credentials_round_trip_and_clear()
+    {
+        using var h = new Harness();
+        FleetCredentials.Save(h.Store, new EnrollRes(Guid.NewGuid().ToString(), "secret-token", "Acme", "broad"), false);
+        Assert.Equal("secret-token", FleetCredentials.Load(h.Store)!.Value.Token);
+        var stored = h.Store.GetSetting(FleetCredentials.TokenKey)!;
+        if (OperatingSystem.IsWindows()) { Assert.StartsWith("dpapi:", stored); Assert.DoesNotContain("secret-token", stored); }
+        else Assert.StartsWith("plain:", stored);
+        FleetCredentials.Clear(h.Store);
+        Assert.Null(FleetCredentials.Load(h.Store));
+    }
+}
