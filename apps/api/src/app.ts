@@ -16,8 +16,8 @@ export function makeLogger() {
   return process.env.LOG_FILE ? pino(opts, pino.destination({ dest: process.env.LOG_FILE, sync: true })) : pino(opts);
 }
 
-// Only plan creation and handoff exchange are rate limited (20/min/IP by default).
-const limited = (method: string, url: string) => (method === "POST" && url.startsWith("/v1/plans")) || url.startsWith("/v1/handoff");
+// Plan creation, update checks, reports and handoff exchange are rate limited (20/min/IP by default).
+const limited = (method: string, url: string) => (method === "POST" && (url.startsWith("/v1/plans") || url.startsWith("/v1/reports") || url.startsWith("/v1/updates"))) || url.startsWith("/v1/handoff");
 
 export async function createApp() {
   const adapter = new FastifyAdapter({ loggerInstance: makeLogger(), trustProxy: true, bodyLimit: 64 * 1024 });

@@ -4,7 +4,9 @@ using Ddotshub.Engine.Contracts;
 using Ddotshub.Engine.Crypto;
 using Ddotshub.Engine.Logging;
 using Ddotshub.Engine.Pipeline;
+using Ddotshub.Engine.Reports;
 using Ddotshub.Engine.State;
+using Ddotshub.Engine.Updates;
 using Ddotshub.Engine.WinGet;
 
 namespace Ddotshub.Engine.Cli;
@@ -15,6 +17,10 @@ public static class Program
         ddotshub-engine run --plan <file.ddplan> | --code XXXX-XXXX [--api URL] [--simulate] [--yes] [--report out.json]
         ddotshub-engine retry --run <id> [--api URL] [--simulate] [--report out.json]
         ddotshub-engine check
+        ddotshub-engine inventory [--simulate]
+        ddotshub-engine updates [--api URL] [--simulate] [--plan out.ddplan]
+        ddotshub-engine client-update [--api URL] [--channel beta|stable] [--download DIR]
+        ddotshub-engine settings [--reports on|off]
         """;
 
     public static async Task<int> Main(string[] args)
@@ -33,6 +39,10 @@ public static class Program
                 "check" => await CheckAsync(a, cts.Token),
                 "run" => await RunAsync(a, cts.Token),
                 "retry" => await RetryAsync(a, cts.Token),
+                "inventory" => await InventoryAsync(a, cts.Token),
+                "updates" => await UpdatesAsync(a, cts.Token),
+                "client-update" => await ClientUpdateAsync(a, cts.Token),
+                "settings" => Settings(a),
                 _ => Fail(Usage, 2),
             };
         }
@@ -76,6 +86,7 @@ public static class Program
         var consent = a.ContainsKey("yes") || (!Console.IsInputRedirected && Confirm(json));
         using var store = new StateStore(StateStore.DefaultPath());
         var report = await Build(a, store, consent).RunAsync(json, ct);
+        await MaybeSendReport(a, store, report, ct);
         return await Emit(report, a.GetValueOrDefault("report"), ct);
     }
 
@@ -84,6 +95,7 @@ public static class Program
         if (a.GetValueOrDefault("run") is not { } run) return Fail(Usage, 2);
         using var store = new StateStore(StateStore.DefaultPath());
         var report = await Build(a, store, consent: true).RetryAsync(run, ct);
+        await MaybeSendReport(a, store, report, ct);
         return await Emit(report, a.GetValueOrDefault("report"), ct);
     }
 
@@ -127,5 +139,67 @@ public static class Program
         Console.WriteLine($"source   {(reachable ? "reachable" : "unreachable")}");
         Console.WriteLine($"keys     {string.Join(",", KeyStore.Embedded().Keys)}");
         return version is null ? 1 : 0;
+    }
+
+    private static async Task MaybeSendReport(Dictionary<string, string?> a, StateStore store, RunReport report, CancellationToken ct)
+    {
+        if (await InstallReports.SendIfOptedInAsync(store.ReportsOptIn, DdhApi.Create(Api(a)), report, UpdateService.CurrentVersion(), ct))
+            Console.WriteLine("anonymous result report sent (package id, version, state, error code)");
+    }
+
+    private static IWinGet WinGetFor(Dictionary<string, string?> a) => a.ContainsKey("simulate") ? new SimulatedWinGet() : new WinGetCli();
+
+    /// <summary>Prints exactly what an update check would send.</summary>
+    private static async Task<int> InventoryAsync(Dictionary<string, string?> a, CancellationToken ct)
+    {
+        var items = UpdateService.ToInstalled(await WinGetFor(a).ExportAsync(ct));
+        foreach (var i in items) Console.WriteLine($"{i.SourceId,-48} {i.Version}");
+        Console.WriteLine($"{items.Count} WinGet packages (only these ids and versions are sent by `updates`)");
+        return 0;
+    }
+
+    private static async Task<int> UpdatesAsync(Dictionary<string, string?> a, CancellationToken ct)
+    {
+        var api = DdhApi.Create(Api(a));
+        var res = await UpdateService.CheckAppsAsync(WinGetFor(a), api, ct);
+        var offers = res.Items.Where(i => i.Status == UpdateStatusValues.UpdateAvailable).ToList();
+        foreach (var i in res.Items.Where(i => i.Status != UpdateStatusValues.NotInCatalogue))
+            Console.WriteLine($"{i.Name ?? i.SourceId,-32} {i.InstalledVersion,-16} -> {i.ApprovedVersion ?? "-",-16} {i.Status}");
+        Console.WriteLine($"{offers.Count} approved update(s); {res.Items.Count(i => i.Status == UpdateStatusValues.NotInCatalogue)} installed app(s) are not in the catalogue");
+        if (a.GetValueOrDefault("plan") is { } file && offers.Count > 0)
+        {
+            var json = await api.CreatePlanAsync(offers.Select(o => o.PackageId!).Take(50), ct);
+            PlanVerifier.Verify(PlanVerifier.Read(json), KeyStore.Embedded(), DateTimeOffset.UtcNow); // never write a plan we would reject
+            await File.WriteAllTextAsync(file, json, ct);
+            Console.WriteLine($"update plan written to {file}; review and install with: ddotshub-engine run --plan {file}");
+        }
+        return 0;
+    }
+
+    private static async Task<int> ClientUpdateAsync(Dictionary<string, string?> a, CancellationToken ct)
+    {
+        var channel = a.GetValueOrDefault("channel") ?? "stable";
+        var current = UpdateService.CurrentVersion();
+        var u = await UpdateService.CheckClientAsync(DdhApi.Create(Api(a)), KeyStore.Embedded(), current, channel, ct);
+        if (u is null) { Console.WriteLine($"no {channel} client release published"); return 0; }
+        Console.WriteLine($"current {current}, latest {u.Release.Channel} {u.Release.Version} ({(u.IsNewer ? "update available" : "up to date")})");
+        if (u.IsNewer && a.GetValueOrDefault("download") is { } dir)
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            Console.WriteLine($"downloaded and SHA-256 verified: {await UpdateService.DownloadAsync(http, u.Release, dir, ct)}");
+        }
+        return 0;
+    }
+
+    private static int Settings(Dictionary<string, string?> a)
+    {
+        using var store = new StateStore(StateStore.DefaultPath());
+        if (a.GetValueOrDefault("reports") is { } v)
+        {
+            if (v is not ("on" or "off")) return Fail("--reports must be on or off", 2);
+            store.ReportsOptIn = v == "on";
+        }
+        Console.WriteLine($"reports  {(store.ReportsOptIn ? "on" : "off")} (anonymous: package id, version, state, error code)");
+        return 0;
     }
 }

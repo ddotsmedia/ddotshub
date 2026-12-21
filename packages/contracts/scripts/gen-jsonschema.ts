@@ -12,9 +12,11 @@ const csDir = resolve(root, "../../windows/engine/Contracts");
 mkdirSync(schemaDir, { recursive: true });
 mkdirSync(csDir, { recursive: true });
 
-const SCHEMAS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanReq", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus", "AppSummary"];
-const CS_RECORDS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus"];
-const CS_ENUMS = ["Arch", "Scope", "ApprovalState", "ItemState", "Evidence"];
+const SCHEMAS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanReq", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus", "AppSummary",
+  "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload", "CreateClientReleaseReq"];
+const CS_RECORDS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus",
+  "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload"];
+const CS_ENUMS = ["Arch", "Scope", "ApprovalState", "ItemState", "Evidence", "UpdateStatus", "ClientChannel"];
 
 for (const name of SCHEMAS) {
   const js = z.toJSONSchema(C[name] as z.ZodType, { target: "draft-2020-12", io: "input" });

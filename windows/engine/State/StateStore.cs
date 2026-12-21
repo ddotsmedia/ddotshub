@@ -22,6 +22,7 @@ public sealed class StateStore : IDisposable
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, plan_id TEXT, started_at TEXT, finished_at TEXT, plan_json TEXT);
             CREATE TABLE IF NOT EXISTS items(run_id TEXT, package_id TEXT, source_id TEXT, state TEXT, version TEXT, exit_code INT, reason TEXT, evidence TEXT, at TEXT, PRIMARY KEY(run_id, package_id));
+            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """);
     }
 
@@ -38,6 +39,15 @@ public sealed class StateStore : IDisposable
         INSERT INTO items(run_id, package_id, source_id, state, version, exit_code, reason, evidence, at) VALUES ($r, $p, $s, $st, $v, $e, $re, $ev, $at)
         ON CONFLICT(run_id, package_id) DO UPDATE SET state = excluded.state, version = excluded.version, exit_code = excluded.exit_code, reason = excluded.reason, evidence = excluded.evidence, at = excluded.at
         """, ("$r", i.RunId), ("$p", i.PackageId), ("$s", i.SourceId), ("$st", i.State), ("$v", i.Version), ("$e", i.ExitCode), ("$re", i.Reason), ("$ev", i.Evidence), ("$at", i.At.ToString("O")));
+
+    public string? GetSetting(string key)
+    {
+        using var cmd = Cmd("SELECT value FROM settings WHERE key = $k", ("$k", key));
+        return cmd.ExecuteScalar() as string;
+    }
+    public void SetSetting(string key, string value) =>
+        Exec("INSERT INTO settings(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ("$k", key), ("$v", value));
+    public bool ReportsOptIn { get => GetSetting(Reports.InstallReports.OptInKey) == "on"; set => SetSetting(Reports.InstallReports.OptInKey, value ? "on" : "off"); }
 
     public StoredRun? GetRun(string id) => Runs("SELECT id, plan_id, plan_json, started_at, finished_at FROM runs WHERE id = $id", ("$id", id)).FirstOrDefault();
     public IReadOnlyList<StoredRun> UnfinishedRuns() => Runs("SELECT id, plan_id, plan_json, started_at, finished_at FROM runs WHERE finished_at IS NULL");

@@ -23,3 +23,16 @@ Rules: ddotshub shares no Postgres/Redis/Meilisearch; on a port clash change ddo
 - Emergency withdrawal: `/admin/review` → Withdraw. Clients check `/v1/releases/status` before every install, so new runs are blocked immediately; restore requires fresh evidence.
 - Backups: `docker compose -p ddotshub exec db pg_dump -U ddotshub ddotshub | gzip > ddotshub-$(date +%F).sql.gz`; restore-test into an isolated DB before launch (plan §6).
 - Forbidden: `docker system prune`, volume prune, `docker compose down -v`, touching other projects' nginx/compose/PM2 entries.
+
+## Windows client release (Phase 2)
+1. Actions → **Release (Windows client)** → version (e.g. `0.2.0-beta.1`) and channel. It runs behind the `signing` environment. Signing provider comes from the `SIGNING_PROVIDER` variable (`none` default; `ksp` once the OV/HSM certificate exists). Stable refuses unsigned or self-signed builds.
+2. Download the artifact: `ddotshub-<version>-win-x64.zip` + `client-release.json` (sha256).
+3. Upload the zip to its final https URL.
+4. Publish the signed manifest (admin session cookie from `/admin`):
+   `curl -X POST https://ddotshub.com/v1/admin/client-releases -H 'content-type: application/json' -b 'ddh_admin=<cookie>' -d '{"channel":"beta","version":"0.2.0-beta.1","url":"https://…/ddotshub-0.2.0-beta.1-win-x64.zip","sha256":"<from client-release.json>","notes":"…"}'`
+5. Clients see it under Settings → Check for ddotshub updates (or `ddotshub-engine client-update --channel beta`).
+6. Withdraw a bad build: `POST /v1/admin/client-releases/<id>/withdraw`; clients fall back to the previous release. Rows are never deleted; every publish/withdraw is in the audit log.
+
+## Beta evidence
+- Beta testers: Settings → turn on anonymous install results.
+- `GET /v1/admin/reports/summary?days=30` (reviewer or admin): attempts, verified, failed and success % per package version. Simulated reports are stored with `evidence=simulated` and must be excluded from the §6 gate.

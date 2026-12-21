@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml;
 
 namespace Ddotshub.Client;
 
-/// <summary>Four pages: Open plan → Review &amp; consent → Progress → Results. All logic lives in Ddotshub.Engine.</summary>
+/// <summary>Open plan → Review &amp; consent → Progress → Results, plus App updates and Settings. All logic lives in Ddotshub.Engine.</summary>
 public sealed partial class MainWindow : Window
 {
     public Session Session { get; } = new();

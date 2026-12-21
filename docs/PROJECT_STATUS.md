@@ -30,3 +30,11 @@ pnpm --filter @ddotshub/api dev    # :3411, OpenAPI at /v1/docs
 pnpm --filter @ddotshub/web dev    # :3410
 dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 ```
+
+## Phase 2 (Windows beta) — built 2026-12-21
+- API: `POST /v1/updates/check`, `POST /v1/reports` (opt-in, anonymous), `GET /v1/client/latest?channel=`, admin `client-releases` publish/list/withdraw and `reports/summary`. Migration `0002_client_updates_reports`.
+- Engine: `inventory`, `updates [--plan]`, `client-update [--download]`, `settings --reports on|off`; signed client-release verification; SHA-256-checked downloads; reports sent after `run`/`retry` only when opted in.
+- Client (WinUI 3): App updates page (approved updates → new signed plan → Review & consent), Settings page (anonymous reports toggle, channel, ddotshub update check + verified download).
+- Release: `release.yml` builds, signs through `windows/signing/sign.ps1` (pluggable), zips and emits the sha256; CI smoke-tests the signing step with a throwaway certificate.
+- Tests: vitest (API 25, contracts 9) and xunit (54) pass locally on Linux; the WinUI client compiles only on the Windows CI job.
+- Not done (see BLOCKED.md): real code-signing certificate, download hosting, VPS deploy, the §6 beta evidence gate.

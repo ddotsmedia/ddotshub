@@ -93,6 +93,12 @@ jobs:
         with: { dotnet-version: "10.0.x" }
       - name: Build (engine + WinUI 3 client) and test
         run: dotnet test windows/Ddotshub.sln -c Release -p:Platform=x64 --logger "console;verbosity=minimal"
+      - name: Signing pipeline smoke (throwaway self-signed cert, never shipped)
+        shell: pwsh
+        run: |
+          dotnet publish windows/engine -c Release -r win-x64 -o out/engine-signed
+          ./windows/signing/sign.ps1 -Path out/engine-signed -Provider selfsigned -Channel beta
+          try { ./windows/signing/sign.ps1 -Path out/engine-signed -Provider selfsigned -Channel stable; throw "stable accepted a self-signed build" } catch { if ($_.Exception.Message -notmatch 'stable releases need') { throw } }
 
   vm-proof:
     # Windows Sandbox is not available on hosted runners (no nested virtualisation): run the same proof on a disposable
