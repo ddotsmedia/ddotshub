@@ -125,3 +125,35 @@ export const installReports = pgTable("install_reports", {
   clientVersion: text().notNull(),
   receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index().on(t.packageId, t.version)]);
+
+// Phase 3: opt-in personal accounts. Separate from staff `users`. Deleting an account cascades to everything it owns.
+export const accounts = pgTable("accounts", {
+  id: uuid().primaryKey().defaultRandom(),
+  email: text().notNull().unique(),
+  pwHash: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const accountSessions = pgTable("account_sessions", {
+  idHash: text().primaryKey(),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+});
+
+export const collections = pgTable("collections", {
+  id: uuid().primaryKey().defaultRandom(),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.accountId)]);
+
+// Immutable revisions (a DB trigger rejects UPDATE); removed only with their collection.
+export const collectionRevisions = pgTable("collection_revisions", {
+  id: uuid().primaryKey().defaultRandom(),
+  collectionId: uuid().notNull().references(() => collections.id, { onDelete: "cascade" }),
+  rev: integer().notNull(),
+  packageIds: uuid().array().notNull(),
+  note: text().notNull().default(""),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex().on(t.collectionId, t.rev)]);

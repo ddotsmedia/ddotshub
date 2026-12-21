@@ -13,7 +13,8 @@ mkdirSync(schemaDir, { recursive: true });
 mkdirSync(csDir, { recursive: true });
 
 const SCHEMAS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanReq", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus", "AppSummary",
-  "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload", "CreateClientReleaseReq"];
+  "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload", "CreateClientReleaseReq",
+  "RegisterReq", "CreateCollectionReq", "CollectionRevisionReq", "ImportCollectionReq", "CompareDeviceReq"];
 const CS_RECORDS = ["Variant", "PlanItem", "PlanPayload", "SignedPlan", "CreatePlanRes", "ItemResult", "RunReport", "ReleaseStatus",
   "InstalledItem", "UpdateCheckReq", "UpdateCheckItem", "UpdateCheckRes", "ReportItem", "InstallReport", "ClientReleasePayload"];
 const CS_ENUMS = ["Arch", "Scope", "ApprovalState", "ItemState", "Evidence", "UpdateStatus", "ClientChannel"];
@@ -59,6 +60,6 @@ for (const n of CS_RECORDS) {
   });
   out += `\npublic sealed record ${n}(\n${props.join(",\n")}\n);\n`;
 }
-out += `\n[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]\n${CS_RECORDS.map(n => `[JsonSerializable(typeof(${n}))]`).join("\n")}\n[JsonSerializable(typeof(IReadOnlyList<ReleaseStatus>))]\npublic partial class ContractsJson : JsonSerializerContext { }\n`;
+out += `\n[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]\n${CS_RECORDS.map(n => `[JsonSerializable(typeof(${n}))]`).join("\n")}\n[JsonSerializable(typeof(IReadOnlyList<ReleaseStatus>))]\n[JsonSerializable(typeof(IReadOnlyList<InstalledItem>))]\npublic partial class ContractsJson : JsonSerializerContext { }\n`;
 writeFileSync(join(csDir, "Contracts.g.cs"), out);
 console.log(`schemas: ${SCHEMAS.length}, C# records: ${CS_RECORDS.length}`);

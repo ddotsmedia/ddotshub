@@ -35,7 +35,11 @@ jobs:
       - name: Test
         run: dotnet test windows/engine.tests -c Release --logger "console;verbosity=minimal"
       - name: Publish client
-        run: dotnet publish windows/client -c Release -r win-x64 -p:Platform=x64 -p:Version=${{ inputs.version }} -o out/ddotshub
+        run: |
+          dotnet publish windows/client -c Release -r win-x64 -p:Platform=x64 -p:Version=${{ inputs.version }} -o out/ddotshub
+          dotnet publish windows/engine -c Release -r win-x64 --self-contained -p:Version=${{ inputs.version }} -o out/ddotshub
+          if (-not (Test-Path out/ddotshub/ddotshub-engine.exe)) { throw "ddotshub-engine.exe missing (needed by scheduled update checks)" }
+        shell: pwsh
       - name: Sign (${{ env.SIGNING_PROVIDER }})
         shell: pwsh
         env:

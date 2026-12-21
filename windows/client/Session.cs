@@ -3,6 +3,7 @@ using Ddotshub.Engine.Contracts;
 using Ddotshub.Engine.Crypto;
 using Ddotshub.Engine.Pipeline;
 using Ddotshub.Engine.Reports;
+using Ddotshub.Engine.Schedule;
 using Ddotshub.Engine.State;
 using Ddotshub.Engine.Updates;
 using Ddotshub.Engine.WinGet;
@@ -66,5 +67,18 @@ public sealed class Session
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         return await UpdateService.DownloadAsync(http, rel, Path.Combine(StateStore.DataDir(), "downloads"), ct);
+    }
+
+    public ScheduleConfig? Schedule { get { using var s = new StateStore(StateStore.DefaultPath()); return ScheduleConfig.Load(s); } }
+
+    /// <summary>Weekly check via Task Scheduler. autoInstall is the user's standing consent for user-scope updates only.</summary>
+    public void SetSchedule(bool on, string day, string time, bool autoInstall)
+    {
+        using var s = new StateStore(StateStore.DefaultPath());
+        if (!on) { ScheduleConfig.Clear(s); Scheduler.Unregister(); return; }
+        var exe = Scheduler.EnginePath();
+        if (!File.Exists(exe)) throw new FileNotFoundException("ddotshub-engine.exe is missing next to ddotshub.exe; reinstall ddotshub");
+        if (Scheduler.Register(exe, day, time) != 0) throw new InvalidOperationException("Windows Task Scheduler refused the task");
+        new ScheduleConfig(day, time, autoInstall, autoInstall ? DateTimeOffset.UtcNow : null).Save(s);
     }
 }

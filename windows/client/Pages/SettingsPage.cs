@@ -28,7 +28,18 @@ public sealed partial class SettingsPage : Page
             catch (Exception ex) { Show(InfoBarSeverity.Error, "Download failed", ex.Message); }
             finally { download.IsEnabled = true; }
         };
-        Content = Ui.Stack(Ui.H("Settings"), reports, channel,
+        var sched = w.Session.Schedule;
+        var weekly = new ToggleSwitch { Header = "Check for app updates every Sunday at 10:00 (only while you are signed in)", IsOn = sched is not null };
+        var auto = new CheckBox { Content = "Also install approved updates for apps that don't need admin rights. Admin-scope updates are always left for you to review.", IsChecked = sched?.AutoInstall == true };
+        void ApplySchedule()
+        {
+            try { w.Session.SetSchedule(weekly.IsOn, "SUN", "10:00", auto.IsChecked == true); }
+            catch (Exception ex) { Show(InfoBarSeverity.Error, "Could not change the schedule", ex.Message); }
+        }
+        weekly.Toggled += (_, _) => ApplySchedule();
+        auto.Checked += (_, _) => { if (weekly.IsOn) ApplySchedule(); };
+        auto.Unchecked += (_, _) => { if (weekly.IsOn) ApplySchedule(); };
+        Content = Ui.Stack(Ui.H("Settings"), reports, channel, weekly, auto,
             Ui.P($"ddotshub {Session.Version}"),
             Ui.Btn("Check for ddotshub updates", async (_, _) =>
             {

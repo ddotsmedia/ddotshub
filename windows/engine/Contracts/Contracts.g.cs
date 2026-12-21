@@ -197,4 +197,5 @@ public sealed record ClientReleasePayload(
 [JsonSerializable(typeof(InstallReport))]
 [JsonSerializable(typeof(ClientReleasePayload))]
 [JsonSerializable(typeof(IReadOnlyList<ReleaseStatus>))]
+[JsonSerializable(typeof(IReadOnlyList<InstalledItem>))]
 public partial class ContractsJson : JsonSerializerContext { }

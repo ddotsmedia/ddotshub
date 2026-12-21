@@ -5,6 +5,7 @@ using Ddotshub.Engine.Crypto;
 using Ddotshub.Engine.Logging;
 using Ddotshub.Engine.Pipeline;
 using Ddotshub.Engine.Reports;
+using Ddotshub.Engine.Schedule;
 using Ddotshub.Engine.State;
 using Ddotshub.Engine.Updates;
 using Ddotshub.Engine.WinGet;
@@ -17,10 +18,12 @@ public static class Program
         ddotshub-engine run --plan <file.ddplan> | --code XXXX-XXXX [--api URL] [--simulate] [--yes] [--report out.json]
         ddotshub-engine retry --run <id> [--api URL] [--simulate] [--report out.json]
         ddotshub-engine check
-        ddotshub-engine inventory [--simulate]
+        ddotshub-engine inventory [--simulate] [--json]
         ddotshub-engine updates [--api URL] [--simulate] [--plan out.ddplan]
         ddotshub-engine client-update [--api URL] [--channel beta|stable] [--download DIR]
         ddotshub-engine settings [--reports on|off]
+        ddotshub-engine schedule --day MON..SUN --at HH:mm [--auto-install] | --off
+        ddotshub-engine scheduled-run [--api URL]
         """;
 
     public static async Task<int> Main(string[] args)
@@ -43,6 +46,8 @@ public static class Program
                 "updates" => await UpdatesAsync(a, cts.Token),
                 "client-update" => await ClientUpdateAsync(a, cts.Token),
                 "settings" => Settings(a),
+                "schedule" => Schedule(a),
+                "scheduled-run" => await ScheduledRunAsync(a, cts.Token),
                 _ => Fail(Usage, 2),
             };
         }
@@ -153,6 +158,7 @@ public static class Program
     private static async Task<int> InventoryAsync(Dictionary<string, string?> a, CancellationToken ct)
     {
         var items = UpdateService.ToInstalled(await WinGetFor(a).ExportAsync(ct));
+        if (a.ContainsKey("json")) { Console.WriteLine(JsonSerializer.Serialize(items, ContractsJson.Default.IReadOnlyListInstalledItem)); return 0; }
         foreach (var i in items) Console.WriteLine($"{i.SourceId,-48} {i.Version}");
         Console.WriteLine($"{items.Count} WinGet packages (only these ids and versions are sent by `updates`)");
         return 0;
@@ -200,6 +206,34 @@ public static class Program
             store.ReportsOptIn = v == "on";
         }
         Console.WriteLine($"reports  {(store.ReportsOptIn ? "on" : "off")} (anonymous: package id, version, state, error code)");
+        return 0;
+    }
+
+    private static int Schedule(Dictionary<string, string?> a)
+    {
+        using var store = new StateStore(StateStore.DefaultPath());
+        if (a.ContainsKey("off")) { ScheduleConfig.Clear(store); var c = Scheduler.Unregister(); Console.WriteLine("weekly update check removed"); return c == 0 ? 0 : 1; }
+        var day = a.GetValueOrDefault("day")?.ToUpperInvariant() ?? "SUN"; var at = a.GetValueOrDefault("at") ?? "10:00";
+        if (!Scheduler.Valid(day, at)) return Fail("--day must be MON..SUN and --at HH:mm", 2);
+        var auto = a.ContainsKey("auto-install");
+        if (auto && !a.ContainsKey("yes"))
+        {
+            Console.Write("Install approved updates for user-scope apps automatically every week? Admin-scope updates are always left for you. [y/N] ");
+            if (Console.IsInputRedirected || Console.ReadLine()?.Trim().Equals("y", StringComparison.OrdinalIgnoreCase) != true) return Fail("automatic installs need explicit consent", 4);
+        }
+        new ScheduleConfig(day, at, auto, auto ? DateTimeOffset.UtcNow : null).Save(store);
+        var code = Scheduler.Register(Environment.ProcessPath ?? Scheduler.EnginePath(), day, at);
+        Console.WriteLine(code == 0 ? $"weekly update check: {day} {at}, {(auto ? "installs approved user-scope updates" : "check only")}" : $"schtasks failed ({code})");
+        return code == 0 ? 0 : 1;
+    }
+
+    private static async Task<int> ScheduledRunAsync(Dictionary<string, string?> a, CancellationToken ct)
+    {
+        using var store = new StateStore(StateStore.DefaultPath());
+        var api = DdhApi.Create(Api(a));
+        var r = await new ScheduledRun(new WinGetCli(), api, api, api, store, KeyStore.Embedded()).RunAsync(ct);
+        if (r.Installed is { } rep) await MaybeSendReport(a, store, rep, ct);
+        Console.WriteLine($"{r.Offered} approved update(s); installed {r.Installed?.Items.Count(i => i.State is "installed" or "current") ?? 0}; left for review {r.LeftForReview.Count}");
         return 0;
     }
 }

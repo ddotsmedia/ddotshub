@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Ddotshub.Engine.Contracts;
 using Ddotshub.Engine.Reports;
+using Ddotshub.Engine.Schedule;
 using Ddotshub.Engine.Updates;
 
 namespace Ddotshub.Engine.Api;
@@ -15,7 +16,7 @@ public interface IReleaseStatusClient
     Task<IReadOnlyList<ReleaseStatus>> GetAsync(IEnumerable<string> variantIds, CancellationToken ct = default);
 }
 
-public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink
+public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink, IPlanFactory
 {
     public static DdhApi Create(string baseUrl) => new(new HttpClient { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(20) });
 

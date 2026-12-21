@@ -65,3 +65,16 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 - [signing] Code signing is pluggable (`windows/signing/sign.ps1`: none | selfsigned | pfx | ksp), chosen by the `SIGNING_PROVIDER` variable; stable refuses none/selfsigned — the OV cert + cloud-HSM vendor isn't chosen, and every UAE-available vendor (DigiCert KeyLocker, SSL.com eSigner, GlobalSign, Certum) signs through a KSP + `signtool /sha1`.
 - [signing] CI proves the signing plumbing with a throwaway self-signed certificate on every PR; that output is never published.
 - [versions] Engine and client bumped to 0.2.0; release builds set the version with `-p:Version=`.
+
+## Phase 3 (Personal)
+- [accounts] Personal accounts are separate from staff `users`, email + argon2id password (≥ 12 chars), 30-day httpOnly `ddh_acct` cookie (SameSite=Strict) — no third-party sign-in; plan says opt-in accounts, guests keep working without one.
+- [accounts] Registering an existing email returns 409 — simpler than an email-verification flow, which needs a mail provider that isn't set up.
+- [accounts] Deletion needs the password again and hard-deletes the account, sessions, collections and revisions (FK cascade); the audit entry keeps only the account id — plan §6 deletion test.
+- [collections] Collections store package ids only (max 50 per revision, 50 collections per account). Revisions are immutable (DB trigger); saving an identical selection does not create a revision.
+- [collections] Another account's collection answers 404, never 403 — no existence leak (cross-account denial test).
+- [collections] "Create install plan" plans only apps installable today and lists the skipped ones — a collection may outlive a withdrawn release.
+- [compare] Comparison statuses: `missing`, `update_available`, `current`, `newer_installed`, `unavailable` (not approved now, whatever is installed).
+- [migration] Migration = paste `ddotshub-engine inventory --json` from the old PC into /account (or `POST /v1/collections/import`); only approved catalogue apps are kept — inventory never leaves the PC otherwise.
+- [schedule] Scheduled updates use Windows Task Scheduler, current user, only while signed in (`/IT`), no stored password. Default Sunday 10:00. Check-only unless the user explicitly turns on automatic installs, which records the consent time.
+- [schedule] Automatic installs cover user-scope updates only, through a fresh signed plan with every normal check; machine-scope updates are always left for review — an unattended UAC prompt is unsafe and confusing.
+- [schedule] The release zip ships `ddotshub-engine.exe` beside `ddotshub.exe` so the scheduled task has a console entry point; the release workflow fails if it is missing.
