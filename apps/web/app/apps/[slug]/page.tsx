@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { Monogram } from "@/components/AppTile";
 import { AddButton } from "@/components/AddButton";
+import { safeHref } from "@/lib/safe-url";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const app = await api.app((await params).slug);
@@ -22,7 +23,7 @@ export default async function AppPage({ params }: { params: Promise<{ slug: stri
     ["Approved version", app.current?.version ?? "none"], ["Install scope", app.current?.scope ?? "—"],
     ["Download size", formatBytes(app.current?.downloadBytes)],
     ["Last tested", app.current?.lastTestedAt ? new Date(app.current.lastTestedAt).toISOString().slice(0, 10) : "not yet"],
-    ["Licence", app.licenceUrl ? <a href={app.licenceUrl} rel="noopener noreferrer" target="_blank" className="text-accent underline">Publisher licence terms</a> : "see publisher"],
+    ["Licence", safeHref(app.licenceUrl) ? <a href={safeHref(app.licenceUrl)!} rel="noopener noreferrer" target="_blank" className="text-accent underline">Publisher licence terms</a> : "see publisher"],
     ["Known prompts", app.current?.knownPrompts.length ? app.current.knownPrompts.join(" ") : "none recorded"],
   ];
   return (

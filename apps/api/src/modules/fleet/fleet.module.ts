@@ -91,8 +91,11 @@ export class FleetService {
   }
   async desired(d: Device, org: Org): Promise<FleetDesired> {
     const latest = await this.latestApproved(org.id);
-    const rev = desiredRev(d.ring, latest?.rev ?? null, await this.rollout(org.id));
-    return { orgName: org.name, ring: d.ring, policyRev: rev, items: await this.items(org.id, rev), remoteInstall: remoteInstallAllowed() && org.remoteInstall };
+    const ro = await this.rollout(org.id);
+    const rev = desiredRev(d.ring, latest?.rev ?? null, ro);
+    const paused = ro?.stage === "paused";
+    // A paused rollout stops every remote install for the org until it is resumed.
+    return { orgName: org.name, ring: d.ring, policyRev: rev, items: await this.items(org.id, rev), remoteInstall: remoteInstallAllowed() && org.remoteInstall && !paused };
   }
 }
 
@@ -147,6 +150,13 @@ class OrgsController {
     if (!a) throw new UnprocessableEntityException("no ddotshub account with that email; ask them to create one first");
     // Without this, anyone could pre-register a colleague's address and be added in their place.
     if (!a.emailVerifiedAt) throw new ConflictException("that person has not confirmed their email yet; ask them to use the link in their sign-up email");
+    // An admin must not be able to demote (or re-role) an owner; only owners change owners, and the last owner stays an owner.
+    const [cur] = await this.db.select({ role: orgMembers.role }).from(orgMembers).where(and(eq(orgMembers.orgId, id), eq(orgMembers.accountId, a.id)));
+    if (cur?.role === "owner" && b.role !== "owner") {
+      if (role !== "owner") throw new ForbiddenException("only owners can change an owner's role");
+      const [{ n }] = await this.sql`select count(*)::int as n from org_members where org_id = ${id} and role = 'owner'`;
+      if (n <= 1) throw new ConflictException("an organisation needs at least one owner");
+    }
     await this.db.insert(orgMembers).values({ orgId: id, accountId: a.id, role: b.role }).onConflictDoUpdate({ target: [orgMembers.orgId, orgMembers.accountId], set: { role: b.role } });
     await audit(this.db, `account:${req.account.id}`, "org.member_set", `account:${a.id}`, { role: b.role }, id);
     return { ok: true };
@@ -254,6 +264,7 @@ class OrgsController {
   async approve(@Param("id") id: string, @Param("rev") revS: string, @Req() req: AReq) {
     await membership(this.db, id, req.account.id, "admin");
     const rev = Number(revS);
+    if (!Number.isInteger(rev) || rev < 1) throw new NotFoundException();
     const p = await this.db.query.orgPolicies.findFirst({ where: and(eq(orgPolicies.orgId, id), eq(orgPolicies.rev, rev)) });
     if (!p) throw new NotFoundException();
     if (p.approvedAt) throw new ConflictException("already approved");
@@ -262,7 +273,9 @@ class OrgsController {
     const [{ n }] = await this.sql`select count(*)::int as n from org_members where org_id = ${id} and role in ('owner', 'admin')`;
     const self = p.createdBy === req.account.id;
     if (self && n > 1) throw new ForbiddenException("another owner or admin must approve this policy");
-    await this.db.update(orgPolicies).set({ approvedBy: req.account.id, approvedAt: new Date(), selfApproved: self }).where(eq(orgPolicies.id, p.id));
+    const [won] = await this.db.update(orgPolicies).set({ approvedBy: req.account.id, approvedAt: new Date(), selfApproved: self })
+      .where(and(eq(orgPolicies.id, p.id), isNull(orgPolicies.approvedAt))).returning({ id: orgPolicies.id });
+    if (!won) throw new ConflictException("already approved");
     await this.db.insert(orgRollouts).values({ orgId: id, policyRev: rev, previousRev: latest?.rev ?? null, stage: "pilot" });
     await audit(this.db, `account:${req.account.id}`, "policy.approve", `policy:${rev}`, { selfApproved: self }, id);
     return { rev, approved: true, selfApproved: self, rollout: "pilot" };
@@ -415,11 +428,11 @@ class DeviceController {
   @Post("device/plan") @HttpCode(201) @UseGuards(DeviceGuard)
   async plan(@Req() req: DReq, @Headers("x-ddh-inventory-at") _at?: string) {
     const want = await this.fleet.desired(req.device, req.org);
-    if (!want.remoteInstall) throw new ForbiddenException("remote installs are disabled for this organisation");
+    if (!want.remoteInstall) throw new ForbiddenException("remote installs are disabled or paused for this organisation");
     const inv = new Map((req.device.inventory as InstalledItem[]).map((i) => [i.sourceId.toLowerCase(), i.version]));
     const ids = want.items.filter((i) => i.version && (!inv.get(i.sourceId.toLowerCase()) || compareVersions(inv.get(i.sourceId.toLowerCase())!, i.version) < 0)).map((i) => i.packageId).slice(0, 50);
     if (!ids.length) throw new ConflictException("nothing to install");
-    const created = await this.plans.create({ clientRequestId: randomUUID(), packageIds: ids });
+    const created = await this.plans.create({ clientRequestId: randomUUID(), packageIds: ids }, { handoff: false });
     await audit(this.db, "device", "device.plan", `device:${req.device.id}`, { count: ids.length, policyRev: want.policyRev }, req.org.id);
     return this.plans.signed(created.planId, `Bearer ${created.accessToken}`);
   }

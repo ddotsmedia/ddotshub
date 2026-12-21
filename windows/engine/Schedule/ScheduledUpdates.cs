@@ -89,6 +89,10 @@ public sealed class ScheduledRun(IWinGet wg, IUpdatesApi updates, IPlanFactory p
         if (userScope.Count > 0)
         {
             var json = await plans.CreatePlanAsync(userScope, ct);
+            // Unattended: run only if the plan is exactly what we asked for, all user scope (no elevation prompts, no surprises).
+            var second = PlanVerifier.Verify(PlanVerifier.Read(json), keys, Now());
+            if (second.Items.Any(i => i.Variant.Scope != ScopeValues.User || !userScope.Contains(i.PackageId, StringComparer.OrdinalIgnoreCase)))
+                throw new PlanRejected("scheduled plan contains items that were not requested or are not user scope");
             report = await new PlanRunner(new EngineOptions(wg, status, store, keys) { Consent = true, RequireWindows = RequireWindows, Now = Now }).RunAsync(json, ct);
         }
         return Save(new(Now(), offers.Count, names, review, report));

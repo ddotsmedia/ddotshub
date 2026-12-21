@@ -101,3 +101,17 @@ describe("technician jobs", () => {
     expect((await req("POST", `/v1/approve/${k.token}`, { decision: "approve", name: "Sara" })).statusCode).toBe(409);
   });
 });
+
+describe("security review fixes", () => {
+  it("the job id is not a key to the job's plan through the public plans endpoint", async () => {
+    const h = await tech(); const j = await job(h);
+    await req("POST", `/v1/approve/${j.token}`, { decision: "approve", name: "Sara" });
+    const p1 = (await req("POST", `/v1/tech/jobs/${j.id}/plan`, {}, h)).json();
+    const pub = await req("POST", "/v1/plans", { clientRequestId: j.id, packageIds: [a1.packageId, a2.packageId] });
+    expect(pub.json().planId).not.toBe(p1.planId);
+    const p2 = (await req("POST", `/v1/tech/jobs/${j.id}/plan`, {}, h)).json();
+    expect(p2.planId).toBe(p1.planId); expect(p2.accessToken).not.toBe(p1.accessToken);
+    await req("POST", `/v1/tech/jobs/${j.id}/revoke`, {}, h);
+    expect((await req("POST", `/v1/tech/jobs/${j.id}/plan`, {}, h)).statusCode).toBe(409);
+  });
+});

@@ -7,6 +7,7 @@ import type { LookupApp } from "@/lib/types";
 import { formatBytes, totalSize } from "@/lib/format";
 import { ConflictDialog } from "./ConflictDialog";
 import { HandoffPanel, type CreatedPlan } from "./HandoffPanel";
+import { safeHref } from "@/lib/safe-url";
 
 const RID_KEY = "ddh.setup.rid";
 /** Same selection → same clientRequestId, so a retried request returns the same plan instead of a duplicate. */
@@ -67,7 +68,7 @@ export function SetupFlow({ clientUrl }: { clientUrl?: string }) {
             {items.map((i) => { const a = info.get(i.packageId); return (
               <li key={i.packageId} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                 <span className="min-w-0"><span className="font-medium">{i.name}</span> <span className="text-muted">{a?.version ?? i.version ?? "—"} · {a?.scope ?? "—"} scope · {formatBytes(a?.downloadBytes ?? i.downloadBytes)}</span>
-                  {a?.licenceUrl && <a href={a.licenceUrl} target="_blank" rel="noopener noreferrer" className="ms-2 text-accent underline">licence</a>}
+                  {safeHref(a?.licenceUrl) && <a href={safeHref(a?.licenceUrl)!} target="_blank" rel="noopener noreferrer" className="ms-2 text-accent underline">licence</a>}
                   {a && !a.installable && <span className="ms-2 text-warn">no longer available</span>}</span>
                 <button type="button" onClick={() => remove(i.packageId)} className="text-xs text-danger hover:underline" aria-label={`Remove ${i.name}`}>Remove</button>
               </li>); })}
