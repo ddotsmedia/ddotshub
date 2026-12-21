@@ -2,7 +2,7 @@
 
 Hard stops and failures, skipped and recorded per build prompt rule 2. Format: `- item — why — what unblocks it`.
 
-- VPS deploy (§12) — no `VPS_HOST` / `VPS_USER` / `VPS_SSH_KEY` secrets were supplied and the blast-radius check needs a normal-mode session on the VPS — add the three secrets to the repo's `production` environment and run §12 in a normal-mode session; `deploy.yml` then pulls, starts and health-checks automatically.
+- VPS deploy (§12) — the VPS host is now known (kept out of the repo; goes in the `VPS_HOST` secret), but `VPS_USER` and `VPS_SSH_KEY` are still missing, and the read-only blast-radius check plus `/opt/ddotshub/.env` creation need a normal-mode session on the VPS — add `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` as GitHub Actions secrets in the `production` environment (Settings → Environments → production), create `/opt/ddotshub/.env` on the server from `.env.example` (`POSTGRES_PASSWORD`, `DATABASE_URL`, `PLAN_SIGNING_KEY_ID`, `PLAN_SIGNING_KEY_PEM`, `PUBLIC_BASE_URL`, `ADMIN_EMAIL`/`ADMIN_PASSWORD`), then run §12.
 - Domain, Nginx vhost and TLS — no `DDOTSHUB_DOMAIN` is set and DNS changes are a hard stop — choose the domain, point DNS at the VPS, then render `infra/nginx/ddotshub.conf.tmpl` and run certbot (§12.5).
 - Live post-deploy checks (§12.6–7: other sites' status codes, Playwright smoke against the live URL, 5-minute log watch) — depend on the deploy above.
 - Windows code-signing certificate — buying or requesting a certificate costs money; Azure Artifact Signing is likely unavailable to a UAE entity — buy an OV certificate with a cloud HSM, then finish `.github/workflows/release.yml` (it is a stub behind the `signing` environment and fails on purpose).
