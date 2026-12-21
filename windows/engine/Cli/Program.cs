@@ -85,13 +85,15 @@ public static class Program
     private static async Task<int> RunAsync(Dictionary<string, string?> a, CancellationToken ct)
     {
         string json;
+        var fetcher = DdhApi.Create(Api(a));
         if (a.GetValueOrDefault("plan") is { } file) json = await File.ReadAllTextAsync(file, ct);
-        else if (a.GetValueOrDefault("code") is { } code) json = await DdhApi.Create(Api(a)).FetchPlanByCodeAsync(code, ct);
+        else if (a.GetValueOrDefault("code") is { } code) json = await fetcher.FetchPlanByCodeAsync(code, ct);
         else return Fail(Usage, 2);
         var consent = a.ContainsKey("yes") || (!Console.IsInputRedirected && Confirm(json));
         using var store = new StateStore(StateStore.DefaultPath());
         var report = await Build(a, store, consent).RunAsync(json, ct);
         await MaybeSendReport(a, store, report, ct);
+        if (await fetcher.UploadJobResultsAsync(report, ct)) Console.WriteLine("results sent to your technician's job");
         return await Emit(report, a.GetValueOrDefault("report"), ct);
     }
 

@@ -18,16 +18,20 @@ public sealed class Session
     public string? PlanJson { get; private set; }
     public PlanPayload? Plan { get; private set; }
     public bool LastReportSent { get; private set; }
+    public bool JobResultsSent { get; private set; }
+    public bool IsTechnicianJob => _fetcher?.Job is not null;
+    private DdhApi? _fetcher;
     public static string Version { get; } = UpdateService.CurrentVersion(typeof(Session).Assembly);
 
     public async Task LoadAsync(string? file, string? code)
     {
-        var json = file is not null ? await File.ReadAllTextAsync(file) : await DdhApi.Create(Api).FetchPlanByCodeAsync(code!);
+        _fetcher = DdhApi.Create(Api);
+        var json = file is not null ? await File.ReadAllTextAsync(file) : await _fetcher.FetchPlanByCodeAsync(code!);
         Accept(json);
     }
 
     /// <summary>"Update selected": a fresh signed plan from the server, reviewed and consented to like any other plan.</summary>
-    public async Task LoadUpdatePlanAsync(IEnumerable<string> packageIds) => Accept(await DdhApi.Create(Api).CreatePlanAsync(packageIds));
+    public async Task LoadUpdatePlanAsync(IEnumerable<string> packageIds) { _fetcher = null; Accept(await DdhApi.Create(Api).CreatePlanAsync(packageIds)); }
 
     private void Accept(string json)
     {
@@ -42,6 +46,7 @@ public sealed class Session
         var runner = new PlanRunner(new EngineOptions(new WinGetCli(), api, store, KeyStore.Embedded()) { Consent = true, RequireWindows = true, Progress = progress });
         var report = await runner.RunAsync(PlanJson!, ct);
         LastReportSent = await InstallReports.SendIfOptedInAsync(store.ReportsOptIn, api, report, Version, CancellationToken.None);
+        try { JobResultsSent = _fetcher is not null && await _fetcher.UploadJobResultsAsync(report, CancellationToken.None); } catch (HttpRequestException) { JobResultsSent = false; }
         return report;
     }
 

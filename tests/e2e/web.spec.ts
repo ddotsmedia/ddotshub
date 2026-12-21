@@ -98,10 +98,10 @@ test("private pages are noindex and robots disallows them", async ({ page, reque
   await page.goto("/setup");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   const robots = await (await request.get("/robots.txt")).text();
-  for (const p of ["/setup", "/admin", "/p/", "/account"]) expect(robots).toContain(`Disallow: ${p}`);
+  for (const p of ["/setup", "/admin", "/p/", "/account", "/tech", "/approve/"]) expect(robots).toContain(`Disallow: ${p}`);
 });
 
-for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin", "/account"]) {
+for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin", "/account", "/tech"]) {
   test(`axe: no serious or critical violations on ${path}`, async ({ page }) => {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
@@ -125,4 +125,29 @@ test("account: save the selection as a collection and get a plan code", async ({
   await card.getByRole("button", { name: "Open" }).click();
   await card.getByTestId("collection-plan").click();
   await expect(card.getByTestId("collection-code")).toHaveText(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+});
+
+test("technician: customer approves via the link, technician gets a code", async ({ page }) => {
+  await page.goto("/apps/7-zip");
+  await page.getByRole("button", { name: "Add to selection" }).click();
+  await page.goto("/account");
+  await page.getByRole("button", { name: "New here? Create an account" }).click();
+  await page.getByLabel("Email").fill(`tech-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@t.local`);
+  await page.getByLabel(/Password/).fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Signed in as")).toBeVisible();
+  await page.goto("/tech");
+  await page.getByLabel("Business name").fill("Fix-It Computers");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await page.getByLabel("Customer name").fill("Sara");
+  await page.getByTestId("create-job").click();
+  const link = await page.getByTestId("approval-link").innerText();
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Fix-It Computers" })).toBeVisible();
+  await page.getByLabel(/Your name/).fill("Sara A.");
+  await page.getByTestId("approve").click();
+  await expect(page.getByTestId("approve-status")).toContainText("You approved");
+  await page.goto("/tech");
+  await page.getByTestId("job").first().getByTestId("job-plan").click();
+  await expect(page.getByTestId("job-code")).toHaveText(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
 });

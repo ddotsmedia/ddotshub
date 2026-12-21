@@ -29,6 +29,13 @@
       "when": 1797832468570,
       "tag": "0003_accounts_collections",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797835033001,
+      "tag": "0004_technician_jobs",
+      "breakpoints": true
     }
   ]
 }

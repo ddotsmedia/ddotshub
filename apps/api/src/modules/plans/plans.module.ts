@@ -8,6 +8,7 @@ class PlansController {
   constructor(private readonly plans: PlansService) {}
   @Post() @HttpCode(201) create(@Body(new ZodPipe(CreatePlanReq)) body: CreatePlanReq) { return this.plans.create(body); }
   @Get(":id") get(@Param("id") id: string, @Headers("authorization") auth?: string) { return this.plans.get(id, auth); }
+  @Get(":id/revoked") revoked(@Param("id") id: string) { return this.plans.revoked(id); }
   @Get(":id/signed") signed(@Param("id") id: string, @Headers("authorization") auth?: string) { return this.plans.signed(id, auth); }
 }
 

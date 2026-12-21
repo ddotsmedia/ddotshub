@@ -12,12 +12,12 @@ export const REDACT = ["req.headers.authorization", "req.headers.cookie", "res.h
 
 export function makeLogger() {
   const opts = { level: process.env.LOG_LEVEL ?? "info", redact: { paths: REDACT, censor: "[redacted]" },
-    serializers: { req: (r: any) => ({ method: r.method, url: String(r.url).replace(/([?&]t=)[^&]+/, "$1[redacted]").replace(/\/v1\/handoff\/[^/?]+/, "/v1/handoff/[redacted]"), headers: r.headers }) } };
+    serializers: { req: (r: any) => ({ method: r.method, url: String(r.url).replace(/([?&]t=)[^&]+/, "$1[redacted]").replace(/\/v1\/handoff\/[^/?]+/, "/v1/handoff/[redacted]").replace(/\/v1\/approve\/[^/?]+/, "/v1/approve/[redacted]"), headers: r.headers }) } };
   return process.env.LOG_FILE ? pino(opts, pino.destination({ dest: process.env.LOG_FILE, sync: true })) : pino(opts);
 }
 
-// Plan creation, update checks, reports, account sign-in and handoff exchange are rate limited (20/min/IP by default).
-const limited = (method: string, url: string) => (method === "POST" && (url.startsWith("/v1/plans") || url.startsWith("/v1/reports") || url.startsWith("/v1/updates") || url.startsWith("/v1/account/"))) || url.startsWith("/v1/handoff");
+// Plan creation, update checks, reports, account sign-in, customer approvals, job results and handoff exchange are rate limited (20/min/IP by default).
+const limited = (method: string, url: string) => (method === "POST" && (url.startsWith("/v1/plans") || url.startsWith("/v1/reports") || url.startsWith("/v1/updates") || url.startsWith("/v1/account/") || url.startsWith("/v1/approve/") || url.startsWith("/v1/jobs/"))) || url.startsWith("/v1/handoff");
 
 export async function createApp() {
   const adapter = new FastifyAdapter({ loggerInstance: makeLogger(), trustProxy: true, bodyLimit: 64 * 1024 });

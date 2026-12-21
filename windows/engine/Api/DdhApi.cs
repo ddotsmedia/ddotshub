@@ -10,13 +10,19 @@ using Ddotshub.Engine.Updates;
 
 namespace Ddotshub.Engine.Api;
 
+/// <summary>Live plan revocation check (technician handover or customer revoke). Throws when unreachable.</summary>
+public interface IPlanStatusClient { Task<bool> IsRevokedAsync(string planId, CancellationToken ct = default); }
+
+/// <summary>Set when a handoff code belongs to a technician job: lets this PC upload results to that job only.</summary>
+public sealed record JobLink(string JobId, string Token);
+
 public interface IReleaseStatusClient
 {
     /// <summary>Throws when the API cannot be reached; callers must then block every item.</summary>
     Task<IReadOnlyList<ReleaseStatus>> GetAsync(IEnumerable<string> variantIds, CancellationToken ct = default);
 }
 
-public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink, IPlanFactory
+public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink, IPlanFactory, IPlanStatusClient
 {
     public static DdhApi Create(string baseUrl) => new(new HttpClient { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(20) });
 
@@ -36,11 +42,34 @@ public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi,
         using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
         var planId = doc.RootElement.GetProperty("planId").GetString()!;
         var token = doc.RootElement.GetProperty("accessToken").GetString()!;
+        Job = doc.RootElement.TryGetProperty("jobId", out var jid) && doc.RootElement.TryGetProperty("jobToken", out var jt) && jid.GetString() is { } j && jt.GetString() is { } t ? new JobLink(j, t) : null;
         using var req = new HttpRequestMessage(HttpMethod.Get, $"v1/plans/{Uri.EscapeDataString(planId)}/signed");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var signed = await http.SendAsync(req, ct);
         signed.EnsureSuccessStatusCode();
         return await signed.Content.ReadAsStringAsync(ct);
+    }
+
+    public JobLink? Job { get; private set; }
+
+    public async Task<bool> IsRevokedAsync(string planId, CancellationToken ct = default)
+    {
+        var res = await http.GetAsync($"v1/plans/{Uri.EscapeDataString(planId)}/revoked", ct);
+        if (res.StatusCode == HttpStatusCode.NotFound) return false; // plan from another server instance / offline file; release checks still apply
+        res.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.GetProperty("revoked").GetBoolean();
+    }
+
+    /// <summary>Uploads the run report to the technician job this plan came from. No-op for ordinary plans.</summary>
+    public async Task<bool> UploadJobResultsAsync(RunReport report, CancellationToken ct = default)
+    {
+        if (Job is null) return false;
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"v1/jobs/{Uri.EscapeDataString(Job.JobId)}/results")
+            { Content = JsonContent.Create(report, ContractsJson.Default.RunReport) };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Job.Token);
+        var res = await http.SendAsync(req, ct);
+        return res.IsSuccessStatusCode;
     }
 
     public async Task<UpdateCheckRes> CheckUpdatesAsync(UpdateCheckReq req, CancellationToken ct = default)
