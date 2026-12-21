@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { DB_URL, addApp, testKeys } from "./helpers.js";
 
-process.env.DATABASE_URL = DB_URL; process.env.LOG_FILE = `/tmp/ddh-api-fleet-${process.pid}.log`; process.env.WORKER_ENABLED = "false"; process.env.RATE_LIMIT_MAX = "1000";
+process.env.DATABASE_URL = DB_URL; process.env.LOG_FILE = `/tmp/ddh-api-fleet-${process.pid}.log`; process.env.WORKER_ENABLED = "false"; process.env.RATE_LIMIT_MAX = "1000"; process.env.MAIL_DEV_OUTBOX = "true";
 testKeys();
 let app: any, sql: postgres.Sql;
 let a1: Awaited<ReturnType<typeof addApp>>, a2: Awaited<ReturnType<typeof addApp>>;
@@ -217,5 +217,39 @@ describe("security review fixes", () => {
     expect((await req("POST", "/v1/fleet/device/plan", {}, d.auth)).statusCode).toBe(403);
     await req("POST", `/v1/orgs/${id}/rollout/resume`, {}, o.h);
     expect((await req("POST", "/v1/fleet/device/plan", {}, d.auth)).statusCode).toBe(201);
+  });
+});
+
+describe("device token rotation", () => {
+  it("the old token works until the new one is used; a lost answer never locks the device out", async () => {
+    const o = await user(); const id = await org(o.h);
+    const d = await enroll(id, o.h);
+    const rot = async (auth: Record<string, string>) => (await req("POST", "/v1/fleet/device/rotate", {}, auth)).json().deviceToken as string;
+    const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+    const t1 = await rot(d.auth);
+    expect((await req("GET", "/v1/fleet/device/desired", undefined, d.auth)).statusCode).toBe(200); // old still valid (answer may be lost)
+    const t2 = await rot(d.auth); // retry with the old token replaces the unused t1
+    expect((await req("GET", "/v1/fleet/device/desired", undefined, bearer(t1))).statusCode).toBe(401);
+    expect((await req("GET", "/v1/fleet/device/desired", undefined, bearer(t2))).statusCode).toBe(200); // first use of the new token...
+    expect((await req("GET", "/v1/fleet/device/desired", undefined, d.auth)).statusCode).toBe(401); // ...retires the old one
+    await req("POST", `/v1/orgs/${id}/devices/${d.id}/retire`, {}, o.h);
+    expect((await req("POST", "/v1/fleet/device/rotate", {}, bearer(t2))).statusCode).toBe(401);
+  });
+});
+
+describe("org notifications", () => {
+  it("emails other owners and admins about new admins, policies awaiting approval, approvals and remote installs", async () => {
+    process.env.FLEET_REMOTE_INSTALL = "true";
+    const o = await user(), adm = await user(); const id = await org(o.h);
+    const box = async (email: string) => ((await req("GET", `/v1/account/dev-outbox?to=${encodeURIComponent(email)}`)).json() as { subject: string }[]).map((m) => m.subject);
+    await req("POST", `/v1/orgs/${id}/members`, { email: adm.email, role: "admin" }, o.h);
+    expect((await box(adm.email)).some((s) => s.includes("You now have the admin role"))).toBe(true);
+    await req("POST", `/v1/orgs/${id}/policies`, { packageIds: [a1.packageId] }, adm.h);
+    expect((await box(o.email)).some((s) => s.includes("Policy revision 1 needs approval"))).toBe(true);
+    await req("POST", `/v1/orgs/${id}/policies/1/approve`, {}, o.h);
+    expect((await box(adm.email)).some((s) => s.includes("Policy revision 1 approved"))).toBe(true);
+    await req("POST", `/v1/orgs/${id}/remote-install`, { enabled: true }, o.h);
+    expect((await box(adm.email)).some((s) => s.includes("Remote installs turned on"))).toBe(true);
+    expect((await box(o.email)).some((s) => s.includes("Remote installs"))).toBe(false); // not to the person who did it
   });
 });

@@ -199,6 +199,10 @@ public sealed record EnrollRes(
     [property: JsonPropertyName("ring")] string Ring
 );
 
+public sealed record RotateRes(
+    [property: JsonPropertyName("deviceToken")] string DeviceToken
+);
+
 public sealed record DesiredItem(
     [property: JsonPropertyName("packageId")] string PackageId,
     [property: JsonPropertyName("sourceId")] string SourceId,
@@ -237,6 +241,7 @@ public sealed record DeviceReport(
 [JsonSerializable(typeof(ClientReleasePayload))]
 [JsonSerializable(typeof(EnrollReq))]
 [JsonSerializable(typeof(EnrollRes))]
+[JsonSerializable(typeof(RotateRes))]
 [JsonSerializable(typeof(DesiredItem))]
 [JsonSerializable(typeof(FleetDesired))]
 [JsonSerializable(typeof(DeviceReport))]

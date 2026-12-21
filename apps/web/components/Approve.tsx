@@ -5,7 +5,7 @@ import { call } from "@/lib/call";
 import { safeHref } from "@/lib/safe-url";
 
 type Item = { packageId: string; name: string; version: string; scope: string; publisher: string; licenceUrl: string | null; knownPrompts: string[] };
-type View = { business: { name: string; contact: string; brandColor: string }; customerName: string; status: string; approvalExpiresAt: string; approvedAt: string | null; approvedByName: string | null; items: Item[]; canRevoke: boolean };
+type View = { business: { name: string; contact: string; brandColor: string; hasLogo?: boolean }; customerName: string; status: string; approvalExpiresAt: string; approvedAt: string | null; approvedByName: string | null; items: Item[]; canRevoke: boolean };
 const STATUS: Record<string, string> = { approved: "You approved this setup.", declined: "You declined this setup.", handed_over: "The technician has handed over. Their access has ended.", revoked: "Access was revoked. Nothing more can be installed with this request.", expired: "This request has expired. Ask your technician for a new link." };
 
 /** The customer's approval page: exact list, licence links, approve / decline, revoke at any time before handover. */
@@ -24,6 +24,7 @@ export function Approve({ token }: { token: string }) {
   return (
     <>
       <header className="rounded-ddh p-4 text-white" style={{ background: /^#[0-9a-f]{6}$/i.test(d.business.brandColor) ? d.business.brandColor : "#2563eb" }}>
+        {d.business.hasLogo && <img src={`/v1/approve/${token}/logo`} alt={`${d.business.name} logo`} className="mb-2 h-12 w-auto rounded-ddh bg-white p-1" />}
         <p className="text-sm opacity-90">Software setup request from</p>
         <h1 className="font-display text-2xl font-semibold">{d.business.name}</h1>
         {d.business.contact && <p className="text-sm opacity-90">{d.business.contact}</p>}

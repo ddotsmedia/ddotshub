@@ -126,6 +126,15 @@ public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi,
         return await res.Content.ReadFromJsonAsync(ContractsJson.Default.EnrollRes, ct) ?? throw new InvalidOperationException("empty enrollment response");
     }
 
+    public async Task<string> RotateAsync(string deviceToken, CancellationToken ct = default)
+    {
+        using var req = Device(HttpMethod.Post, "v1/fleet/device/rotate", deviceToken);
+        req.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        var res = await http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+        return (await res.Content.ReadFromJsonAsync(ContractsJson.Default.RotateRes, ct))?.DeviceToken ?? throw new InvalidOperationException("empty rotation response");
+    }
+
     public async Task<FleetDesired> DesiredAsync(string deviceToken, CancellationToken ct = default)
     {
         using var req = Device(HttpMethod.Get, "v1/fleet/device/desired", deviceToken);

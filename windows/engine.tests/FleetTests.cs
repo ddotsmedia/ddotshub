@@ -10,7 +10,9 @@ sealed class FakeFleet(TestSigner signer, FleetDesired desired) : IFleetApi
     /// <summary>When set, the "server" signs this instead of the desired items (a compromised or buggy server).</summary>
     public PlanItem[]? Override { get; set; }
     public Task<EnrollRes> EnrollAsync(EnrollReq req, CancellationToken ct = default) => Task.FromResult(new EnrollRes(Guid.NewGuid().ToString(), "tok-" + req.Token, "Acme", "pilot"));
-    public Task<FleetDesired> DesiredAsync(string t, CancellationToken ct = default) => Task.FromResult(desired);
+    public List<string> TokensSeen { get; } = [];
+    public Task<string> RotateAsync(string t, CancellationToken ct = default) { TokensSeen.Add(t); return Task.FromResult("rot-" + Guid.NewGuid().ToString("N")); }
+    public Task<FleetDesired> DesiredAsync(string t, CancellationToken ct = default) { TokensSeen.Add(t); return Task.FromResult(desired); }
     public Task ReportAsync(string t, DeviceReport r, CancellationToken ct = default) { Reports.Add(r); return Task.CompletedTask; }
     public Task<string> DevicePlanAsync(string t, CancellationToken ct = default)
     {
@@ -84,6 +86,22 @@ public class FleetTests
 
 public class FleetSecurityTests
 {
+    [Fact]
+    public async Task Each_sync_rotates_the_device_token_and_uses_only_the_new_one()
+    {
+        var h = new Harness();
+        using (h)
+        {
+            var api = new FakeFleet(h.Signer, new FleetDesired("Acme", "pilot", null, [], false));
+            FleetCredentials.Save(h.Store, await api.EnrollAsync(new EnrollReq(new string('a', 32), "PC")), false);
+            var first = FleetCredentials.Load(h.Store)!.Value.Token;
+            await new FleetSync(h.WinGet, api, h.Status, h.Store, h.Signer.Keys) { Now = () => TestSigner.Now, RequireWindows = false }.RunAsync();
+            var stored = FleetCredentials.Load(h.Store)!.Value.Token;
+            Assert.NotEqual(first, stored); Assert.StartsWith("rot-", stored);
+            Assert.Equal([first, stored], api.TokensSeen); // rotate with the old token, then everything else with the new one
+        }
+    }
+
     [Theory]
     [InlineData("Evil.Tool", "1.0.0")]   // not in the policy at all
     [InlineData("7zip.7zip", "1.0.0")]   // in the policy, but not the approved version

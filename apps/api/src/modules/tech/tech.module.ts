@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, GoneException, Headers, HttpCode, Module, NotFoundException, Param, Post, Put, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
+import { Body, ConflictException, Controller, Delete, ForbiddenException, Get, GoneException, Headers, HttpCode, Module, NotFoundException, Param, Post, Put, Req, Res, UnauthorizedException, UnprocessableEntityException, UseGuards } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -15,10 +15,12 @@ import { AccountGuard, AccountsModule, type AReq } from "../accounts/accounts.mo
 import { PlansModule } from "../plans/plans.module.js";
 import { PlansService } from "../plans/plans.service.js";
 import { renderJobReport } from "./report-pdf.js";
+import { checkLogo } from "../../lib/image.js";
 
 const APPROVAL_DAYS = 7;
 const Profile = z.object({ businessName: z.string().trim().min(2).max(80), contact: z.string().trim().max(160).default(""), brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#2563eb") });
 const CreateJob = z.object({ customerName: z.string().trim().min(1).max(80), packageIds: z.array(z.uuid()).min(1).max(50) });
+const Logo = z.object({ data: z.string().min(8).max(60_000) });
 const Decision = z.object({ decision: z.enum(["approve", "decline"]), name: z.string().trim().min(1).max(80) });
 type ApprovedItem = { packageId: string; name: string; version: string; scope: string; publisher: string; licenceUrl: string | null; knownPrompts: string[] };
 type Job = typeof techJobs.$inferSelect;
@@ -31,6 +33,27 @@ async function resolveItems(sql: Sql, ids: string[]): Promise<{ items: ApprovedI
     from packages p join applications a on a.id = p.application_id join inst on inst.package_id = p.id where p.id = any(${ids}::uuid[]) order by a.name`;
   const items = rows.map((r) => ({ packageId: r.package_id, name: r.name, version: r.version, scope: r.scope, publisher: r.publisher, licenceUrl: r.licence_url ?? null, knownPrompts: r.known_prompts ?? [] }));
   return { items, missing: ids.filter((id) => !items.some((i) => i.packageId === id)) };
+}
+
+/** The technician profile without the logo bytes, plus whether a logo is set. */
+async function profileOf(db: Db, accountId: string) {
+  const [p] = await db.select({ accountId: technicianProfiles.accountId, businessName: technicianProfiles.businessName, contact: technicianProfiles.contact,
+    brandColor: technicianProfiles.brandColor, logoType: technicianProfiles.logoType, createdAt: technicianProfiles.createdAt })
+    .from(technicianProfiles).where(eq(technicianProfiles.accountId, accountId));
+  return p ? { accountId: p.accountId, businessName: p.businessName, contact: p.contact, brandColor: p.brandColor, hasLogo: !!p.logoType, createdAt: p.createdAt } : null;
+}
+
+async function logoBytes(db: Db, accountId: string) {
+  const [p] = await db.select({ t: technicianProfiles.logoType, d: technicianProfiles.logoData }).from(technicianProfiles).where(eq(technicianProfiles.accountId, accountId));
+  return p?.t && p.d ? { type: p.t, bytes: Buffer.from(p.d, "base64") } : null;
+}
+
+/** Served as an inert image: fixed type, no sniffing, no script, never framed. */
+async function sendLogo(db: Db, accountId: string, res: FastifyReply) {
+  const l = await logoBytes(db, accountId);
+  if (!l) throw new NotFoundException();
+  res.header("content-type", l.type).header("x-content-type-options", "nosniff").header("content-security-policy", "default-src 'none'; sandbox")
+    .header("cache-control", "private, max-age=300").send(l.bytes);
 }
 
 /** Shared by technician and customer: revoking or handing over ends every way the PC could use the job. */
@@ -46,7 +69,26 @@ async function endAccess(db: Db, plans: PlansService, job: Job, status: "handed_
 class TechController {
   constructor(@InjectDb() private readonly db: Db, @InjectSql() private readonly sql: Sql, private readonly plans: PlansService) {}
 
-  @Get("profile") async getProfile(@Req() req: AReq) { return (await this.db.query.technicianProfiles.findFirst({ where: eq(technicianProfiles.accountId, req.account.id) })) ?? null; }
+  @Get("profile") async getProfile(@Req() req: AReq) { return profileOf(this.db, req.account.id); }
+
+  /** Logo for the approval page and PDF report: PNG or JPEG only (type sniffed from the bytes), at most 40 KB and 1024×1024. */
+  @Put("profile/logo")
+  async putLogo(@Body(new ZodPipe(Logo)) b: z.infer<typeof Logo>, @Req() req: AReq) {
+    if (!(await this.getProfile(req))) throw new ForbiddenException("set up your technician profile first");
+    const r = checkLogo(b.data);
+    if ("error" in r) throw new UnprocessableEntityException(r.error);
+    await this.db.update(technicianProfiles).set({ logoType: r.img.type, logoData: r.bytes.toString("base64") }).where(eq(technicianProfiles.accountId, req.account.id));
+    return { ok: true, type: r.img.type, width: r.img.width, height: r.img.height };
+  }
+
+  @Delete("profile/logo")
+  async deleteLogo(@Req() req: AReq) {
+    await this.db.update(technicianProfiles).set({ logoType: null, logoData: null }).where(eq(technicianProfiles.accountId, req.account.id));
+    return { ok: true };
+  }
+
+  @Get("profile/logo")
+  async logo(@Req() req: AReq, @Res() res: FastifyReply) { return sendLogo(this.db, req.account.id, res); }
 
   @Put("profile")
   async putProfile(@Body(new ZodPipe(Profile)) b: z.infer<typeof Profile>, @Req() req: AReq) {
@@ -122,7 +164,8 @@ class TechController {
     const approved = (j.approvedItems as ApprovedItem[] | null) ?? [];
     const names = new Map<string, string>((await this.sql`select p.source_id, a.name from packages p join applications a on a.id = p.application_id where p.id = any(${j.packageIds}::uuid[])`).map((r) => [String(r.source_id).toLowerCase(), r.name as string]));
     const results = ((j.results as RunReport | null)?.items ?? []).map((i) => ({ ...i, name: names.get(i.sourceId.toLowerCase()) }));
-    const pdf = await renderJobReport({ business: { name: prof.businessName, contact: prof.contact, color: prof.brandColor }, job: j, items: approved, results: j.results ? results : null });
+    const logo = await logoBytes(this.db, req.account.id);
+    const pdf = await renderJobReport({ business: { name: prof.businessName, contact: prof.contact, color: prof.brandColor, logo: logo?.bytes }, job: j, items: approved, results: j.results ? results : null });
     res.header("content-type", "application/pdf").header("content-disposition", `attachment; filename="ddotshub-report-${j.id.slice(0, 8)}.pdf"`).header("cache-control", "no-store").send(pdf);
   }
 
@@ -154,12 +197,15 @@ class ApproveController {
   @Get(":token")
   async view(@Param("token") token: string) {
     const j = await this.byToken(token);
-    const prof = await this.db.query.technicianProfiles.findFirst({ where: eq(technicianProfiles.accountId, j.accountId) });
+    const prof = await profileOf(this.db, j.accountId);
     const items = j.status === "pending" ? (await resolveItems(this.sql, j.packageIds)).items : ((j.approvedItems as ApprovedItem[] | null) ?? []);
-    return { business: { name: prof?.businessName ?? "Technician", contact: prof?.contact ?? "", brandColor: prof?.brandColor ?? "#2563eb" },
+    return { business: { name: prof?.businessName ?? "Technician", contact: prof?.contact ?? "", brandColor: prof?.brandColor ?? "#2563eb", hasLogo: !!prof?.hasLogo },
       customerName: j.customerName, status: j.status, approvalExpiresAt: j.approvalExpiresAt, approvedAt: j.approvedAt, approvedByName: j.approvedByName, items,
       canRevoke: (ACTIVE as readonly string[]).includes(j.status) };
   }
+
+  @Get(":token/logo")
+  async logo(@Param("token") token: string, @Res() res: FastifyReply) { return sendLogo(this.db, (await this.byToken(token)).accountId, res); }
 
   @Post(":token") @HttpCode(200)
   async decide(@Param("token") token: string, @Body(new ZodPipe(Decision)) b: z.infer<typeof Decision>) {

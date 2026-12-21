@@ -6,7 +6,7 @@ import { useBasket } from "@/lib/basket";
 import { call } from "@/lib/call";
 import { formatCode } from "@/lib/format";
 
-type Profile = { businessName: string; contact: string; brandColor: string } | null;
+type Profile = { businessName: string; contact: string; brandColor: string; hasLogo: boolean } | null;
 type Job = { id: string; customer_name: string; status: string; count: number; created_at: string; approved_by_name: string | null; has_results: boolean };
 const input = "rounded-ddh border border-line bg-surface px-3 py-2";
 const btn = "rounded-ddh border border-line px-3 py-1.5 text-sm hover:border-accent disabled:opacity-50";
@@ -42,6 +42,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
         <label className="flex flex-col gap-1 text-sm">Contact (phone, email or address)<input name="contact" maxLength={160} defaultValue={profile?.contact} className={input} /></label>
         <label className="flex items-center gap-2 text-sm">Brand colour<input name="brandColor" type="color" defaultValue={profile?.brandColor ?? "#2563eb"} /></label>
         <button className="self-start rounded-ddh bg-accent px-4 py-2 font-medium text-accent-fg">Save profile</button>
+        {profile && <LogoField hasLogo={profile.hasLogo} />}
         {msg && <p role="status" className="text-sm">{msg}</p>}
       </form>
     </details>
@@ -113,5 +114,36 @@ function JobCard({ job }: { job: Job }) {
       {code && live && <p className="mt-2">Enter in the ddotshub app on the customer&apos;s PC: <strong className="font-mono text-lg" data-testid="job-code">{formatCode(code)}</strong></p>}
       {msg && <p role="alert" className="mt-2 text-danger">{msg}</p>}
     </article>
+  );
+}
+
+/** PNG or JPEG up to 40 KB; checked again on the server, which decides the type from the bytes. */
+function LogoField({ hasLogo }: { hasLogo: boolean }) {
+  const qc = useQueryClient();
+  const [msg, setMsg] = useState("");
+  const [v, setV] = useState(0);
+  async function upload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 40 * 1024) { setMsg("The logo must be 40 KB or smaller."); return; }
+    const data = btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())));
+    try { await call("/v1/tech/profile/logo", "PUT", { data }); setMsg("Logo saved."); setV((x) => x + 1); qc.invalidateQueries({ queryKey: ["tech-profile"] }); }
+    catch (x) { setMsg((x as Error).message); }
+  }
+  async function remove() {
+    try { await call("/v1/tech/profile/logo", "DELETE"); setMsg("Logo removed."); qc.invalidateQueries({ queryKey: ["tech-profile"] }); } catch (x) { setMsg((x as Error).message); }
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3 text-sm" data-testid="logo-field">
+      <span>Logo (PNG or JPEG, up to 40 KB). Shown on approval pages and reports.</span>
+      {hasLogo && <img src={`/v1/tech/profile/logo?v=${v}`} alt="Your business logo" className="h-12 w-auto self-start rounded-ddh bg-white p-1" data-testid="logo-preview" />}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="cursor-pointer rounded-ddh border border-line px-3 py-1.5 hover:border-accent">{hasLogo ? "Replace logo" : "Upload logo"}
+          <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={upload} data-testid="logo-input" /></label>
+        {hasLogo && <button type="button" className="rounded-ddh border border-line px-3 py-1.5 hover:border-accent" onClick={remove}>Remove logo</button>}
+      </div>
+      {msg && <p role="status">{msg}</p>}
+    </div>
   );
 }

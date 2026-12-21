@@ -139,11 +139,16 @@ test("technician: customer approves via the link, technician gets a code", async
   await page.goto("/tech");
   await page.getByLabel("Business name").fill("Fix-It Computers");
   await page.getByRole("button", { name: "Save profile" }).click();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.getByText("Business profile (shown to customers and on reports)").click(); // the form folds away once saved
+  await page.getByTestId("logo-input").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+  await expect(page.getByTestId("logo-preview")).toBeVisible();
   await page.getByLabel("Customer name").fill("Sara");
   await page.getByTestId("create-job").click();
   const link = await page.getByTestId("approval-link").innerText();
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Fix-It Computers" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Fix-It Computers logo" })).toBeVisible();
   await page.getByLabel(/Your name/).fill("Sara A.");
   await page.getByTestId("approve").click();
   await expect(page.getByTestId("approve-status")).toContainText("You approved");

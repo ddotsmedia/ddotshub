@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { DB_URL, addApp, testKeys } from "./helpers.js";
 
-process.env.DATABASE_URL = DB_URL; process.env.LOG_FILE = `/tmp/ddh-api-tech-${process.pid}.log`; process.env.WORKER_ENABLED = "false"; process.env.RATE_LIMIT_MAX = "1000";
+process.env.DATABASE_URL = DB_URL; process.env.LOG_FILE = `/tmp/ddh-api-tech-${process.pid}.log`; process.env.WORKER_ENABLED = "false"; process.env.RATE_LIMIT_MAX = "1000"; process.env.MAIL_DEV_OUTBOX = "true";
 testKeys();
 let app: any, sql: postgres.Sql;
 let a1: Awaited<ReturnType<typeof addApp>>, a2: Awaited<ReturnType<typeof addApp>>;
@@ -113,5 +113,42 @@ describe("security review fixes", () => {
     expect(p2.planId).toBe(p1.planId); expect(p2.accessToken).not.toBe(p1.accessToken);
     await req("POST", `/v1/tech/jobs/${j.id}/revoke`, {}, h);
     expect((await req("POST", `/v1/tech/jobs/${j.id}/plan`, {}, h)).statusCode).toBe(409);
+  });
+});
+
+describe("technician logo", () => {
+  const png = (w: number, h: number) => { const b = Buffer.alloc(33); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write("IHDR", 12, "ascii"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b.toString("base64"); };
+  it("accepts small PNGs only, serves them inertly to the technician and the customer, and can be removed", async () => {
+    const h = await tech();
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>').toString("base64");
+    expect((await req("PUT", "/v1/tech/profile/logo", { data: svg }, h)).statusCode).toBe(422);
+    expect((await req("PUT", "/v1/tech/profile/logo", { data: png(4000, 10) }, h)).statusCode).toBe(422);
+    expect((await req("PUT", "/v1/tech/profile/logo", { data: Buffer.alloc(41 * 1024, 1).toString("base64") }, h)).statusCode).toBe(422);
+    expect((await req("PUT", "/v1/tech/profile/logo", { data: png(200, 60) }, h)).json()).toMatchObject({ type: "image/png", width: 200, height: 60 });
+    const prof = (await req("GET", "/v1/tech/profile", undefined, h)).json();
+    expect(prof.hasLogo).toBe(true); expect(prof.logoData).toBeUndefined();
+    const own = await req("GET", "/v1/tech/profile/logo", undefined, h);
+    expect(own.headers["content-type"]).toBe("image/png"); expect(own.headers["x-content-type-options"]).toBe("nosniff");
+    expect(String(own.headers["content-security-policy"])).toContain("sandbox");
+    const j = await job(h);
+    expect((await req("GET", `/v1/approve/${j.token}`)).json().business.hasLogo).toBe(true);
+    expect((await req("GET", `/v1/approve/${j.token}/logo`)).statusCode).toBe(200);
+    expect((await req("GET", `/v1/approve/${"x".repeat(43)}/logo`)).statusCode).toBe(404);
+    expect((await req("DELETE", "/v1/tech/profile/logo", undefined, h)).statusCode).toBe(200);
+    expect((await req("GET", `/v1/approve/${j.token}/logo`)).statusCode).toBe(404);
+  });
+});
+
+describe("technician logo in the PDF report", () => {
+  it("embeds a real PNG and still renders when the logo can't be decoded", async () => {
+    const h = await tech();
+    const real = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    expect((await req("PUT", "/v1/tech/profile/logo", { data: real }, h)).statusCode).toBe(200);
+    const j = await job(h);
+    const pdf = await req("GET", `/v1/tech/jobs/${j.id}/report.pdf`, undefined, h);
+    expect(pdf.statusCode).toBe(200); expect(pdf.rawPayload.toString("latin1")).toContain("/Subtype /Image");
+    const broken = Buffer.alloc(40); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(broken); broken.write("IHDR", 12, "ascii"); broken.writeUInt32BE(8, 16); broken.writeUInt32BE(8, 20);
+    await req("PUT", "/v1/tech/profile/logo", { data: broken.toString("base64") }, h);
+    expect((await req("GET", `/v1/tech/jobs/${j.id}/report.pdf`, undefined, h)).statusCode).toBe(200);
   });
 });
