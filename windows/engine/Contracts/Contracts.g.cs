@@ -63,6 +63,13 @@ public static class ClientChannelValues
     public static readonly IReadOnlySet<string> All = new HashSet<string> { "beta", "stable" };
 }
 
+public static class DeviceRingValues
+{
+    public const string Pilot = "pilot";
+    public const string Broad = "broad";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { "pilot", "broad" };
+}
+
 public sealed record Variant(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("arch")] string Arch,
@@ -180,6 +187,38 @@ public sealed record ClientReleasePayload(
     [property: JsonPropertyName("notes")] string Notes
 );
 
+public sealed record EnrollReq(
+    [property: JsonPropertyName("token")] string Token,
+    [property: JsonPropertyName("label")] string Label
+);
+
+public sealed record EnrollRes(
+    [property: JsonPropertyName("deviceId")] string DeviceId,
+    [property: JsonPropertyName("deviceToken")] string DeviceToken,
+    [property: JsonPropertyName("orgName")] string OrgName,
+    [property: JsonPropertyName("ring")] string Ring
+);
+
+public sealed record DesiredItem(
+    [property: JsonPropertyName("packageId")] string PackageId,
+    [property: JsonPropertyName("sourceId")] string SourceId,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("version")] string? Version
+);
+
+public sealed record FleetDesired(
+    [property: JsonPropertyName("orgName")] string OrgName,
+    [property: JsonPropertyName("ring")] string Ring,
+    [property: JsonPropertyName("policyRev")] int? PolicyRev,
+    [property: JsonPropertyName("items")] IReadOnlyList<DesiredItem> Items,
+    [property: JsonPropertyName("remoteInstall")] bool RemoteInstall
+);
+
+public sealed record DeviceReport(
+    [property: JsonPropertyName("inventory")] IReadOnlyList<InstalledItem> Inventory,
+    [property: JsonPropertyName("results")] RunReport? Results
+);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(Variant))]
 [JsonSerializable(typeof(PlanItem))]
@@ -196,6 +235,11 @@ public sealed record ClientReleasePayload(
 [JsonSerializable(typeof(ReportItem))]
 [JsonSerializable(typeof(InstallReport))]
 [JsonSerializable(typeof(ClientReleasePayload))]
+[JsonSerializable(typeof(EnrollReq))]
+[JsonSerializable(typeof(EnrollRes))]
+[JsonSerializable(typeof(DesiredItem))]
+[JsonSerializable(typeof(FleetDesired))]
+[JsonSerializable(typeof(DeviceReport))]
 [JsonSerializable(typeof(IReadOnlyList<ReleaseStatus>))]
 [JsonSerializable(typeof(IReadOnlyList<InstalledItem>))]
 public partial class ContractsJson : JsonSerializerContext { }

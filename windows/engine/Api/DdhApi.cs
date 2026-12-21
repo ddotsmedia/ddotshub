@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Net;
 using System.Text.Json.Nodes;
 using Ddotshub.Engine.Contracts;
+using Ddotshub.Engine.Fleet;
 using Ddotshub.Engine.Reports;
 using Ddotshub.Engine.Schedule;
 using Ddotshub.Engine.Updates;
@@ -22,7 +23,7 @@ public interface IReleaseStatusClient
     Task<IReadOnlyList<ReleaseStatus>> GetAsync(IEnumerable<string> variantIds, CancellationToken ct = default);
 }
 
-public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink, IPlanFactory, IPlanStatusClient
+public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink, IPlanFactory, IPlanStatusClient, IFleetApi
 {
     public static DdhApi Create(string baseUrl) => new(new HttpClient { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(20) });
 
@@ -107,5 +108,43 @@ public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi,
         var signed = await http.SendAsync(req, ct);
         signed.EnsureSuccessStatusCode();
         return await signed.Content.ReadAsStringAsync(ct);
+    }
+
+    public async Task<EnrollRes> EnrollAsync(EnrollReq req, CancellationToken ct = default)
+    {
+        var res = await http.PostAsJsonAsync("v1/fleet/enroll", req, ContractsJson.Default.EnrollReq, ct);
+        if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"enrollment refused ({(int)res.StatusCode}): token invalid, used up or expired, or no free seats");
+        return await res.Content.ReadFromJsonAsync(ContractsJson.Default.EnrollRes, ct) ?? throw new InvalidOperationException("empty enrollment response");
+    }
+
+    public async Task<FleetDesired> DesiredAsync(string deviceToken, CancellationToken ct = default)
+    {
+        using var req = Device(HttpMethod.Get, "v1/fleet/device/desired", deviceToken);
+        var res = await http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadFromJsonAsync(ContractsJson.Default.FleetDesired, ct) ?? throw new InvalidOperationException("empty desired state");
+    }
+
+    public async Task ReportAsync(string deviceToken, DeviceReport report, CancellationToken ct = default)
+    {
+        using var req = Device(HttpMethod.Post, "v1/fleet/device/report", deviceToken);
+        req.Content = JsonContent.Create(report, ContractsJson.Default.DeviceReport);
+        (await http.SendAsync(req, ct)).EnsureSuccessStatusCode();
+    }
+
+    public async Task<string> DevicePlanAsync(string deviceToken, CancellationToken ct = default)
+    {
+        using var req = Device(HttpMethod.Post, "v1/fleet/device/plan", deviceToken);
+        req.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        var res = await http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadAsStringAsync(ct);
+    }
+
+    private static HttpRequestMessage Device(HttpMethod m, string path, string token)
+    {
+        var req = new HttpRequestMessage(m, path);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return req;
     }
 }

@@ -99,7 +99,8 @@ export const auditLog = pgTable("audit_log", {
   target: text().notNull(),
   data: jsonb().notNull().default({}),
   at: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
+  orgId: uuid(), // Phase 5: set for organisation events so each org can export its own trail
+}, (t) => [index().on(t.orgId, t.at)]);
 
 export const clientChannel = pgEnum("client_channel", ["beta", "stable"]);
 
@@ -192,3 +193,74 @@ export const techJobs = pgTable("tech_jobs", {
   revokedBy: text(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index().on(t.accountId), index().on(t.planId)]);
+
+// Phase 5: fleet. Every org-scoped row carries org_id and every route checks membership (non-members get 404).
+export const orgRole = pgEnum("org_role", ["owner", "admin", "viewer"]);
+export const orgPlan = pgEnum("org_plan", ["free", "team"]);
+export const deviceRing = pgEnum("device_ring", ["pilot", "broad"]);
+export const rolloutStage = pgEnum("rollout_stage", ["pilot", "broad", "paused", "complete"]);
+
+export const orgs = pgTable("orgs", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  plan: orgPlan().notNull().default("free"),
+  billingMode: text().notNull().default("test"), // only "test" exists until a payment provider is chosen
+  remoteInstall: boolean().notNull().default(false), // also needs FLEET_REMOTE_INSTALL=true on the server
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const orgMembers = pgTable("org_members", {
+  orgId: uuid().notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  role: orgRole().notNull(),
+  addedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex().on(t.orgId, t.accountId), index().on(t.accountId)]);
+
+export const enrollmentTokens = pgTable("enrollment_tokens", {
+  id: uuid().primaryKey().defaultRandom(),
+  orgId: uuid().notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  tokenHash: text().notNull().unique(),
+  ring: deviceRing().notNull().default("broad"),
+  maxUses: integer().notNull(),
+  uses: integer().notNull().default(0),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  revoked: boolean().notNull().default(false),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const devices = pgTable("devices", {
+  id: uuid().primaryKey().defaultRandom(),
+  orgId: uuid().notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  label: text().notNull(),
+  tokenHash: text().notNull().unique(),
+  ring: deviceRing().notNull().default("broad"),
+  inventory: jsonb().notNull().default([]),
+  lastResults: jsonb(),
+  enrolledAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp({ withTimezone: true }),
+  retiredAt: timestamp({ withTimezone: true }),
+}, (t) => [index().on(t.orgId)]);
+
+// Immutable once approved; a new revision supersedes it.
+export const orgPolicies = pgTable("org_policies", {
+  id: uuid().primaryKey().defaultRandom(),
+  orgId: uuid().notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  rev: integer().notNull(),
+  packageIds: uuid().array().notNull(),
+  note: text().notNull().default(""),
+  createdBy: uuid().notNull(),
+  approvedBy: uuid(),
+  approvedAt: timestamp({ withTimezone: true }),
+  selfApproved: boolean().notNull().default(false),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex().on(t.orgId, t.rev)]);
+
+export const orgRollouts = pgTable("org_rollouts", {
+  id: uuid().primaryKey().defaultRandom(),
+  orgId: uuid().notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  policyRev: integer().notNull(),
+  previousRev: integer(),
+  stage: rolloutStage().notNull().default("pilot"),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.orgId)]);

@@ -17,7 +17,7 @@ export function makeLogger() {
 }
 
 // Plan creation, update checks, reports, account sign-in, customer approvals, job results and handoff exchange are rate limited (20/min/IP by default).
-const limited = (method: string, url: string) => (method === "POST" && (url.startsWith("/v1/plans") || url.startsWith("/v1/reports") || url.startsWith("/v1/updates") || url.startsWith("/v1/account/") || url.startsWith("/v1/approve/") || url.startsWith("/v1/jobs/"))) || url.startsWith("/v1/handoff");
+const limited = (method: string, url: string) => (method === "POST" && (url.startsWith("/v1/plans") || url.startsWith("/v1/reports") || url.startsWith("/v1/updates") || url.startsWith("/v1/account/") || url.startsWith("/v1/approve/") || url.startsWith("/v1/jobs/") || url === "/v1/fleet/enroll")) || url.startsWith("/v1/handoff");
 
 export async function createApp() {
   const adapter = new FastifyAdapter({ loggerInstance: makeLogger(), trustProxy: true, bodyLimit: 64 * 1024 });

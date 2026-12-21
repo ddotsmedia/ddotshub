@@ -4,6 +4,7 @@ using Ddotshub.Engine.Contracts;
 using Ddotshub.Engine.Crypto;
 using Ddotshub.Engine.Logging;
 using Ddotshub.Engine.Pipeline;
+using Ddotshub.Engine.Fleet;
 using Ddotshub.Engine.Reports;
 using Ddotshub.Engine.Schedule;
 using Ddotshub.Engine.State;
@@ -24,6 +25,9 @@ public static class Program
         ddotshub-engine settings [--reports on|off]
         ddotshub-engine schedule --day MON..SUN --at HH:mm [--auto-install] | --off
         ddotshub-engine scheduled-run [--api URL]
+        ddotshub-engine enroll --token TOKEN --label NAME [--api URL] [--allow-remote-install]
+        ddotshub-engine fleet-sync [--api URL] [--simulate]
+        ddotshub-engine fleet-leave
         """;
 
     public static async Task<int> Main(string[] args)
@@ -48,6 +52,9 @@ public static class Program
                 "settings" => Settings(a),
                 "schedule" => Schedule(a),
                 "scheduled-run" => await ScheduledRunAsync(a, cts.Token),
+                "enroll" => await EnrollAsync(a, cts.Token),
+                "fleet-sync" => await FleetSyncAsync(a, cts.Token),
+                "fleet-leave" => FleetLeave(),
                 _ => Fail(Usage, 2),
             };
         }
@@ -236,6 +243,34 @@ public static class Program
         var r = await new ScheduledRun(new WinGetCli(), api, api, api, store, KeyStore.Embedded()).RunAsync(ct);
         if (r.Installed is { } rep) await MaybeSendReport(a, store, rep, ct);
         Console.WriteLine($"{r.Offered} approved update(s); installed {r.Installed?.Items.Count(i => i.State is "installed" or "current") ?? 0}; left for review {r.LeftForReview.Count}");
+        return 0;
+    }
+
+    private static async Task<int> EnrollAsync(Dictionary<string, string?> a, CancellationToken ct)
+    {
+        if (a.GetValueOrDefault("token") is not { } token || a.GetValueOrDefault("label") is not { } label) return Fail(Usage, 2);
+        var r = await DdhApi.Create(Api(a)).EnrollAsync(new EnrollReq(token, label), ct);
+        using var store = new StateStore(StateStore.DefaultPath());
+        FleetCredentials.Save(store, r, a.ContainsKey("allow-remote-install"));
+        Console.WriteLine($"enrolled in {r.OrgName} ({r.Ring} ring) as {label}; remote installs on this PC: {(a.ContainsKey("allow-remote-install") ? "allowed when the organisation enables them" : "never")}");
+        return 0;
+    }
+
+    private static async Task<int> FleetSyncAsync(Dictionary<string, string?> a, CancellationToken ct)
+    {
+        using var store = new StateStore(StateStore.DefaultPath());
+        var api = DdhApi.Create(Api(a));
+        var r = await new FleetSync(WinGetFor(a), api, api, store, KeyStore.Embedded()) { RequireWindows = !a.ContainsKey("simulate") }.RunAsync(ct);
+        Console.WriteLine($"{r.OrgName}: policy r{r.PolicyRev?.ToString() ?? "-"}  ok {r.Ok}  missing {r.Missing}  outdated {r.Outdated}  remote installs {(r.RemoteInstall ? "on" : "off (report only)")}");
+        if (r.Installed is { } rep) foreach (var i in rep.Items) Console.WriteLine($"  {i.SourceId,-36} {i.State}");
+        return 0;
+    }
+
+    private static int FleetLeave()
+    {
+        using var store = new StateStore(StateStore.DefaultPath());
+        FleetCredentials.Clear(store);
+        Console.WriteLine("fleet credentials removed from this PC (ask an admin to retire the device to free its seat)");
         return 0;
     }
 }
