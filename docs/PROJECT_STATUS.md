@@ -54,7 +54,7 @@ dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 - Repair-shop interviews (plan §5 Phase 4) were not done; defaults are listed in ASSUMPTIONS.md under Phase 4.
 
 ## Phase 5 (Fleet) — built 2026-12-21
-- API: `/v1/orgs` (create, delete, members, enrollment tokens, devices with compliance, policies with approval, staged rollout, remote-install setting, test-mode billing, audit CSV) and `/v1/fleet` (enroll, device desired/report/plan). Migration `0005_fleet`.
+- API: `/v1/orgs` (create, delete, members, enrollment tokens, devices with compliance, policies with approval, staged rollout, remote-install setting, test-mode billing behind `BILLING_ENABLED` (off: launch is free), audit CSV) and `/v1/fleet` (enroll, device desired/report/plan). Migration `0005_fleet`.
 - Engine: `enroll`, `fleet-sync` (report-only unless server flag + org + device opt-in), `fleet-leave`.
-- Web: `/org` (devices, enrollment, policy, rollout, members, billing in test mode, remote-install status, audit export).
+- Web: `/org` (devices, enrollment, policy, rollout, members, billing card only when `BILLING_ENABLED=true`, remote-install status, audit export).
 - Tests: API vitest 45, engine xunit 71, Playwright fleet/technician/account flows and axe on /org (local, fixture app).
