@@ -39,7 +39,7 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 - [engine] Reconciliation: an item left `installing` becomes `installed` if detected at ≥ the approved version, else `unconfirmed`; items never started become `cancelled` (retryable).
 - [engine] Exit code `INSTALL_DOWNGRADE` maps to `current`; reboot-required codes map to `restart_pending`; ctrl-signal/user-cancel map to `cancelled` — codes copied from winget-cli `returnCodes.md`.
 - [engine] Preflight blocks when free space on the system drive is < 1 GB — no threshold given.
-- [engine] Default API base is `http://127.0.0.1:3411` (override `--api` / `DDH_API`) — no domain yet.
+- [engine] Default API base is `https://ddotshub.com` (override `--api` / `DDH_API`); the proof scripts always pass `--api` explicitly.
 - [client] WinUI 3 pages are code-only (only `App.xaml` and `MainWindow.xaml` are XAML) — less XAML-compiler surface to break on CI.
 - [web] Public pages render dynamically and cache API fetches for 300 s (`next: { revalidate: 300 }`) instead of build-time ISR — the API is not reachable during `docker build`.
 - [web] Basket conflicts = applying a pack onto a non-empty basket (merge/replace/keep) and apps that became unavailable (must remove before continuing); both use the blocking `ConflictDialog`.

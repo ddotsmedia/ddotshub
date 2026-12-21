@@ -10,7 +10,7 @@ namespace Ddotshub.Client;
 public sealed class Session
 {
     public string? LaunchArg { get; set; }
-    public string Api { get; set; } = Environment.GetEnvironmentVariable("DDH_API") ?? "http://127.0.0.1:3411";
+    public string Api { get; set; } = Environment.GetEnvironmentVariable("DDH_API") ?? "https://ddotshub.com";
     public string? PlanJson { get; private set; }
     public PlanPayload? Plan { get; private set; }
 

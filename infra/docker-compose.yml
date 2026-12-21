@@ -7,6 +7,7 @@ services:
     env_file: .env
     volumes: [ddh_pg:/var/lib/postgresql/data]
     healthcheck: { test: ["CMD", "pg_isready", "-U", "ddotshub"], interval: 10s }
+    networks: [ddh]
     mem_limit: 512m
     # no ports published
   api:
@@ -15,6 +16,7 @@ services:
     env_file: .env
     depends_on: { db: { condition: service_healthy } }
     ports: ["127.0.0.1:3411:3411"]
+    networks: [ddh]
     mem_limit: 768m
   web:
     image: ghcr.io/ddotsmedia/ddotshub-web:${TAG:-latest}
@@ -22,6 +24,10 @@ services:
     env_file: .env
     depends_on: [api]
     ports: ["127.0.0.1:3410:3410"]
+    networks: [ddh]
     mem_limit: 768m
+# Own network and volume, namespaced by the project name (ddotshub_ddh, ddotshub_ddh_pg); nothing is external or shared.
+networks:
+  ddh: {}
 volumes:
   ddh_pg: {}
