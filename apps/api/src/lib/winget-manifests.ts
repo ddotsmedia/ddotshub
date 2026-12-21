@@ -3,6 +3,12 @@ import { parse } from "yaml";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+/** Upstream manifests are third-party input: keep a URL only if it is plain http(s), so it can never become a javascript: or data: link. */
+export function httpUrl(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 2048) return null;
+  try { const u = new URL(v); return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null; } catch { return null; }
+}
+
 // Optional local checkout of winget-pkgs (sparse clone) instead of the GitHub API.
 const LOCAL = () => process.env.WINGET_PKGS_DIR;
 
@@ -60,7 +66,7 @@ export async function readManifest(id: string, version: string, f = fetch): Prom
     sha256: String(i.InstallerSha256 ?? "").toLowerCase(), url: i.InstallerUrl, elevation: i.ElevationRequirement ?? inst.ElevationRequirement ?? null,
   }));
   return { id, version, publisher: loc.Publisher ?? id.split(".")[0], name: loc.PackageName ?? id, licence: loc.License ?? null,
-    licenceUrl: loc.LicenseUrl ?? null, homepage: loc.PublisherUrl ?? loc.PackageUrl ?? null,
+    licenceUrl: httpUrl(loc.LicenseUrl), homepage: httpUrl(loc.PublisherUrl) ?? httpUrl(loc.PackageUrl),
     description: String(loc.ShortDescription ?? "").trim(), tags: loc.Tags ?? [], installers };
 }
 

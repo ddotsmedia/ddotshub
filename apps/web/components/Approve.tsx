@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "@/lib/call";
+import { safeHref } from "@/lib/safe-url";
 
 type Item = { packageId: string; name: string; version: string; scope: string; publisher: string; licenceUrl: string | null; knownPrompts: string[] };
 type View = { business: { name: string; contact: string; brandColor: string }; customerName: string; status: string; approvalExpiresAt: string; approvedAt: string | null; approvedByName: string | null; items: Item[]; canRevoke: boolean };
@@ -32,7 +33,7 @@ export function Approve({ token }: { token: string }) {
         {d.items.map((i) => (
           <li key={i.packageId} className="rounded-ddh border border-line bg-surface p-3 text-sm">
             <strong>{i.name}</strong> {i.version} · {i.publisher} · {i.scope === "machine" ? "for all users (needs admin)" : "for this user"}
-            {i.licenceUrl && <> · <a className="underline" href={i.licenceUrl} target="_blank" rel="noopener noreferrer">licence</a></>}
+            {safeHref(i.licenceUrl) && <> · <a className="underline" href={safeHref(i.licenceUrl)!} target="_blank" rel="noopener noreferrer">licence</a></>}
             {i.knownPrompts.length > 0 && <p className="text-muted">May ask: {i.knownPrompts.join(" ")}</p>}
           </li>
         ))}

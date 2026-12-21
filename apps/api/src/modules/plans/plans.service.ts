@@ -15,31 +15,42 @@ type PlanRow = typeof plans.$inferSelect;
 export class PlansService {
   constructor(@InjectDb() private readonly db: Db, @InjectSql() private readonly sql: Sql) {}
 
-  async create(req: CreatePlanReq): Promise<CreatePlanRes> {
+  /** `handoff: false` (device plans) issues no handoff code: the plan is fetched only with the returned access token. */
+  async create(req: CreatePlanReq, opts: { handoff?: boolean } = {}): Promise<CreatePlanRes> {
+    const handoff = opts.handoff ?? true;
     const ids = [...new Set(req.packageIds.map((s) => s.toLowerCase()))].sort(); // merge duplicates once
     const requestHash = sha256(JSON.stringify(ids));
     const existing = await this.db.query.plans.findFirst({ where: eq(plans.clientRequestId, req.clientRequestId) });
     if (existing) {
       if (existing.requestHash !== requestHash) throw new ConflictException("clientRequestId reused with a different selection");
       if (existing.expiresAt < new Date()) throw new GoneException("plan expired; start fresh with a new clientRequestId");
-      return this.reissueToken(existing); // same plan, fresh 30-min token
+      return this.reissueToken(existing, handoff); // same plan, fresh 30-min token
     }
     const items = await this.resolveApproved(ids);
     const now = new Date(), expiresAt = addHours(now, PLAN_TTL_HOURS);
     const payload = { v: 1 as const, planId: randomUUID(), issuedAt: now.toISOString(), expiresAt: expiresAt.toISOString(), keyId: keyId(), items };
     const signed = signPayload(payload);
-    const token = newToken(), code = newHandoffCode(), tokenExpiresAt = addMinutes(now, TOKEN_TTL_MIN);
+    const token = newToken(), code = handoff ? newHandoffCode() : null, tokenExpiresAt = addMinutes(now, TOKEN_TTL_MIN);
     const inserted = await this.db.insert(plans).values({ id: payload.planId, clientRequestId: req.clientRequestId, requestHash, ...signed,
       tokenHash: sha256(token), handoffCode: code, tokenExpiresAt, expiresAt }).onConflictDoNothing({ target: plans.clientRequestId }).returning({ id: plans.id });
-    if (!inserted.length) return this.create(req); // lost a race with an identical concurrent request
-    return { planId: payload.planId, accessToken: token, handoffCode: code, expiresAt: expiresAt.toISOString(), tokenExpiresAt: tokenExpiresAt.toISOString() };
+    if (!inserted.length) return this.create(req, opts); // lost a race with an identical concurrent request
+    return { planId: payload.planId, accessToken: token, handoffCode: code ?? "", expiresAt: expiresAt.toISOString(), tokenExpiresAt: tokenExpiresAt.toISOString() };
   }
 
-  private async reissueToken(p: PlanRow) {
+  /** Fresh token and handoff code for a plan the server already holds (technician jobs). Refused once the plan is revoked or expired. */
+  async reissue(planId: string) {
+    const p = await this.db.query.plans.findFirst({ where: eq(plans.id, planId) });
+    if (!p) throw new NotFoundException();
+    if (p.revokedAt) throw new GoneException("plan revoked");
+    if (p.expiresAt < new Date()) throw new GoneException("plan expired; create a new job");
+    return this.reissueToken(p, true);
+  }
+
+  private async reissueToken(p: PlanRow, handoff = true) {
     const token = newToken(), now = new Date(), tokenExpiresAt = addMinutes(now, TOKEN_TTL_MIN);
-    const code = p.handoffUsed ? newHandoffCode() : p.handoffCode!;
+    const code = !handoff ? null : p.handoffUsed || !p.handoffCode ? newHandoffCode() : p.handoffCode;
     await this.db.update(plans).set({ tokenHash: sha256(token), tokenExpiresAt, handoffCode: code, handoffUsed: false }).where(eq(plans.id, p.id));
-    return { planId: p.id, accessToken: token, handoffCode: code, expiresAt: p.expiresAt.toISOString(), tokenExpiresAt: tokenExpiresAt.toISOString() };
+    return { planId: p.id, accessToken: token, handoffCode: code ?? "", expiresAt: p.expiresAt.toISOString(), tokenExpiresAt: tokenExpiresAt.toISOString() };
   }
 
   /** Newest approved, unexpired x64 variant per package. Never falls back to a candidate. 422 lists every rejected id. */

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Ddotshub.Engine.Api;
 using Ddotshub.Engine.Contracts;
+using Ddotshub.Engine.Crypto;
 using Ddotshub.Engine.Pipeline;
 using Ddotshub.Engine.State;
 using Ddotshub.Engine.Updates;
@@ -21,7 +22,7 @@ public interface IFleetApi
 /// <summary>Enrollment state in state.db. The device token is DPAPI-protected on Windows (machine scope, so a SYSTEM task can read it).</summary>
 public static class FleetCredentials
 {
-    public const string IdKey = "fleet.deviceId", TokenKey = "fleet.token", OrgKey = "fleet.org", AllowKey = "fleet.allowRemoteInstall";
+    public const string IdKey = "fleet.deviceId", TokenKey = "fleet.token", OrgKey = "fleet.org", AllowKey = "fleet.allowRemoteInstall", ApiKey = "fleet.api";
     private static readonly byte[] Entropy = "ddotshub.fleet.v1"u8.ToArray();
 
     public static void Save(StateStore s, EnrollRes r, bool allowRemoteInstall)
@@ -31,7 +32,7 @@ public static class FleetCredentials
     }
     public static (string DeviceId, string Token, bool AllowRemote)? Load(StateStore s) =>
         s.GetSetting(IdKey) is { Length: > 0 } id && s.GetSetting(TokenKey) is { Length: > 0 } t ? (id, Unprotect(t), s.GetSetting(AllowKey) == "on") : null;
-    public static void Clear(StateStore s) { foreach (var k in new[] { IdKey, TokenKey, OrgKey, AllowKey }) s.SetSetting(k, ""); }
+    public static void Clear(StateStore s) { foreach (var k in new[] { IdKey, TokenKey, OrgKey, AllowKey, ApiKey }) s.SetSetting(k, ""); }
 
     private static string Protect(string v) => OperatingSystem.IsWindows()
         ? "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(v), Entropy, DataProtectionScope.LocalMachine))
@@ -72,9 +73,22 @@ public sealed class FleetSync(IWinGet wg, IFleetApi api, IReleaseStatusClient st
         if (want.RemoteInstall && cred.AllowRemote && missing + outdated > 0)
         {
             var json = await api.DevicePlanAsync(cred.Token, ct);
+            EnsureWithinPolicy(PlanVerifier.Verify(PlanVerifier.Read(json), keys, Now()), want);
             report = await new PlanRunner(new EngineOptions(wg, status, store, keys) { Consent = true, RequireWindows = RequireWindows, Now = Now }).RunAsync(json, ct);
             await api.ReportAsync(cred.Token, new DeviceReport(UpdateService.ToInstalled(await wg.ExportAsync(ct)), report), ct);
         }
         return new FleetResult(want.OrgName, want.PolicyRev, missing, outdated, ok, want.RemoteInstall && cred.AllowRemote, report);
+    }
+
+    /// <summary>
+    /// Defence in depth: an unattended device plan may only install the exact package versions the approved org policy asks for.
+    /// A plan signed by the server but containing anything else (a server bug or a stolen signing key) is refused before any install.
+    /// </summary>
+    internal static void EnsureWithinPolicy(PlanPayload plan, FleetDesired want)
+    {
+        var allowed = want.Items.Where(i => i.Version is not null).ToDictionary(i => i.SourceId, i => i.Version!, StringComparer.OrdinalIgnoreCase);
+        foreach (var i in plan.Items)
+            if (!allowed.TryGetValue(i.Variant.SourceId, out var v) || !string.Equals(v, i.Variant.Version, StringComparison.Ordinal))
+                throw new PlanRejected($"device plan contains {i.Variant.SourceId} {i.Variant.Version}, which the approved policy does not ask for");
     }
 }

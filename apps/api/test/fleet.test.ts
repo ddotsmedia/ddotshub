@@ -188,3 +188,34 @@ describe("account and org deletion", () => {
     expect((await req("POST", "/v1/account/delete", { password: "correct horse battery staple" }, o.h)).statusCode).toBe(200);
   });
 });
+
+describe("security review fixes", () => {
+  it("an admin cannot demote an owner, and the last owner cannot be demoted", async () => {
+    const o = await user(), adm = await user(), o2 = await user(); const id = await org(o.h);
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email: adm.email, role: "admin" }, o.h)).statusCode).toBe(201);
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email: o2.email, role: "owner" }, o.h)).statusCode).toBe(201);
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email: o2.email, role: "viewer" }, adm.h)).statusCode).toBe(403);
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email: o.email, role: "admin" }, adm.h)).statusCode).toBe(403);
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email: o2.email, role: "admin" }, o.h)).statusCode).toBe(201); // owner may
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email: o.email, role: "admin" }, o.h)).statusCode).toBe(409); // last owner
+  });
+
+  it("pausing a rollout stops remote installs; device plans carry no handoff code", async () => {
+    process.env.FLEET_REMOTE_INSTALL = "true";
+    const o = await user(); const id = await org(o.h);
+    const d = await enroll(id, o.h, "pilot");
+    await req("POST", `/v1/orgs/${id}/policies`, { packageIds: [a1.packageId] }, o.h);
+    expect((await req("POST", `/v1/orgs/${id}/policies/abc/approve`, {}, o.h)).statusCode).toBe(404);
+    await req("POST", `/v1/orgs/${id}/policies/1/approve`, {}, o.h);
+    await req("POST", `/v1/orgs/${id}/remote-install`, { enabled: true }, o.h);
+    const plan = await req("POST", "/v1/fleet/device/plan", {}, d.auth);
+    expect(plan.statusCode).toBe(201);
+    const planId = JSON.parse(Buffer.from(plan.json().payload, "base64").toString()).planId;
+    expect((await sql`select handoff_code from plans where id = ${planId}`)[0].handoff_code).toBeNull();
+    expect((await req("POST", `/v1/orgs/${id}/rollout/pause`, {}, o.h)).statusCode).toBe(200);
+    expect((await req("GET", "/v1/fleet/device/desired", undefined, d.auth)).json().remoteInstall).toBe(false);
+    expect((await req("POST", "/v1/fleet/device/plan", {}, d.auth)).statusCode).toBe(403);
+    await req("POST", `/v1/orgs/${id}/rollout/resume`, {}, o.h);
+    expect((await req("POST", "/v1/fleet/device/plan", {}, d.auth)).statusCode).toBe(201);
+  });
+});

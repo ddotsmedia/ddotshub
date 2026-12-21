@@ -25,7 +25,16 @@ public interface IReleaseStatusClient
 
 public sealed class DdhApi(HttpClient http) : IReleaseStatusClient, IUpdatesApi, IReportSink, IPlanFactory, IPlanStatusClient, IFleetApi
 {
-    public static DdhApi Create(string baseUrl) => new(new HttpClient { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(20) });
+    public static DdhApi Create(string baseUrl) => new(new HttpClient { BaseAddress = SafeBase(baseUrl), Timeout = TimeSpan.FromSeconds(20) });
+
+    /// <summary>Tokens (plan, job, device) only ever travel over HTTPS; plain HTTP is allowed for loopback development servers only.</summary>
+    public static Uri SafeBase(string baseUrl)
+    {
+        if (!Uri.TryCreate(baseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.UserInfo) || !string.IsNullOrEmpty(u.Query))
+            throw new ArgumentException("--api must be an absolute https URL");
+        if (u.Scheme == Uri.UriSchemeHttps || (u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)) return u;
+        throw new ArgumentException("--api must use https (plain http is allowed only for localhost)");
+    }
 
     public async Task<IReadOnlyList<ReleaseStatus>> GetAsync(IEnumerable<string> variantIds, CancellationToken ct = default)
     {

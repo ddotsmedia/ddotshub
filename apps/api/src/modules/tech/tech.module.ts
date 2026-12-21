@@ -1,5 +1,6 @@
 import { Body, ConflictException, Controller, ForbiddenException, Get, GoneException, Headers, HttpCode, Module, NotFoundException, Param, Post, Put, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { RunReport } from "@ddotshub/contracts";
@@ -90,8 +91,10 @@ class TechController {
     const now = new Map(items.map((i) => [i.packageId, i]));
     const changed = approved.filter((a) => now.get(a.packageId)?.version !== a.version || now.get(a.packageId)?.scope !== a.scope);
     if (changed.length) throw new ConflictException({ message: "the catalogue changed since the customer approved; create a new job", changed: changed.map((c) => c.name) });
-    // Deterministic request id = the job id, so repeating this returns the same signed plan with a fresh code.
-    const p = await this.plans.create({ clientRequestId: j.id, packageIds: j.packageIds });
+    // Repeating this returns the same signed plan with a fresh token and code. The idempotency key is random and never leaves the
+    // server: a guessable key (such as the job id) would let anyone mint access to this plan through the public POST /v1/plans.
+    if (j.planId) return this.plans.reissue(j.planId);
+    const p = await this.plans.create({ clientRequestId: randomUUID(), packageIds: j.packageIds });
     await this.db.update(techJobs).set({ planId: p.planId }).where(eq(techJobs.id, j.id));
     return p;
   }

@@ -24,12 +24,16 @@ public class ScheduleTests
 sealed class FakePlans(TestSigner signer, Dictionary<string, (string SourceId, string Scope)> catalogue) : IPlanFactory
 {
     public List<IReadOnlyList<string>> Requests { get; } = [];
+    /// <summary>When set, every plan after the first is signed with this scope (a server that ignores what was asked).</summary>
+    public string? LaterScope { get; set; }
     public Task<string> CreatePlanAsync(IEnumerable<string> ids, CancellationToken ct = default)
     {
         var list = ids.ToList(); Requests.Add(list);
+        var later = Requests.Count > 1 ? LaterScope : null;
         var items = list.Select(id =>
         {
-            var (src, scope) = catalogue[id];
+            var (src, scope0) = catalogue[id];
+            var scope = later ?? scope0;
             return new PlanItem(id, src, new Variant(Guid.NewGuid().ToString(), "x64", "winget", src, "99.0", "Pub", scope, null, "approved", TestSigner.Now.AddDays(30)), null, []);
         }).ToArray();
         return Task.FromResult(signer.Sign(items));
@@ -85,6 +89,15 @@ public class ScheduledRunTests : IDisposable
         Assert.Equal(["User.App"], _h.WinGet.InstallCalls);
         Assert.Single(r.LeftForReview); Assert.Contains("Machine.App", r.LeftForReview[0]);
         Assert.Equal("installed", Assert.Single(r.Installed!.Items).State);
+    }
+
+    [Fact]
+    public async Task Unattended_plan_that_is_not_all_user_scope_is_refused()
+    {
+        new ScheduleConfig("SUN", "10:00", true, TestSigner.Now).Save(_h.Store);
+        _plans.LaterScope = "machine";
+        await Assert.ThrowsAsync<Ddotshub.Engine.Crypto.PlanRejected>(() => Run().RunAsync());
+        Assert.Empty(_h.WinGet.InstallCalls);
     }
 
     sealed class MappingApi(FakeUpdatesApi inner, Dictionary<string, (string, string)> cat) : Updates.IUpdatesApi

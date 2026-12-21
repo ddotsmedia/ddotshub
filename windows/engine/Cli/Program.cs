@@ -25,7 +25,7 @@ public static class Program
         ddotshub-engine settings [--reports on|off]
         ddotshub-engine schedule --day MON..SUN --at HH:mm [--auto-install] | --off
         ddotshub-engine scheduled-run [--api URL]
-        ddotshub-engine enroll --token TOKEN --label NAME [--api URL] [--allow-remote-install]
+        ddotshub-engine enroll --token TOKEN --label NAME [--api URL] [--allow-remote-install]   (or set DDH_ENROLL_TOKEN instead of --token)
         ddotshub-engine fleet-sync [--api URL] [--simulate]
         ddotshub-engine fleet-leave
         """;
@@ -248,10 +248,14 @@ public static class Program
 
     private static async Task<int> EnrollAsync(Dictionary<string, string?> a, CancellationToken ct)
     {
-        if (a.GetValueOrDefault("token") is not { } token || a.GetValueOrDefault("label") is not { } label) return Fail(Usage, 2);
-        var r = await DdhApi.Create(Api(a)).EnrollAsync(new EnrollReq(token, label), ct);
+        // Prefer DDH_ENROLL_TOKEN over --token: command lines show up in process lists and shell history.
+        var token = Environment.GetEnvironmentVariable("DDH_ENROLL_TOKEN") is { Length: > 0 } envToken ? envToken : a.GetValueOrDefault("token");
+        if (token is null || a.GetValueOrDefault("label") is not { } label) return Fail(Usage, 2);
+        var api = DdhApi.SafeBase(Api(a)).ToString();
+        var r = await DdhApi.Create(api).EnrollAsync(new EnrollReq(token, label), ct);
         using var store = new StateStore(StateStore.DefaultPath());
         FleetCredentials.Save(store, r, a.ContainsKey("allow-remote-install"));
+        store.SetSetting(FleetCredentials.ApiKey, api); // the device token is only ever sent back to the server that issued it
         Console.WriteLine($"enrolled in {r.OrgName} ({r.Ring} ring) as {label}; remote installs on this PC: {(a.ContainsKey("allow-remote-install") ? "allowed when the organisation enables them" : "never")}");
         return 0;
     }
@@ -259,7 +263,10 @@ public static class Program
     private static async Task<int> FleetSyncAsync(Dictionary<string, string?> a, CancellationToken ct)
     {
         using var store = new StateStore(StateStore.DefaultPath());
-        var api = DdhApi.Create(Api(a));
+        var enrolledApi = store.GetSetting(FleetCredentials.ApiKey) is { Length: > 0 } s ? s : DdhApi.SafeBase(Api(a)).ToString();
+        if (a.GetValueOrDefault("api") is { } given && DdhApi.SafeBase(given).ToString() != enrolledApi)
+            return Fail($"this PC is enrolled with {enrolledApi}; refusing to send its device token to {given}", 2);
+        var api = DdhApi.Create(enrolledApi);
         var r = await new FleetSync(WinGetFor(a), api, api, store, KeyStore.Embedded()) { RequireWindows = !a.ContainsKey("simulate") }.RunAsync(ct);
         Console.WriteLine($"{r.OrgName}: policy r{r.PolicyRev?.ToString() ?? "-"}  ok {r.Ok}  missing {r.Missing}  outdated {r.Outdated}  remote installs {(r.RemoteInstall ? "on" : "off (report only)")}");
         if (r.Installed is { } rep) foreach (var i in rep.Items) Console.WriteLine($"  {i.SourceId,-36} {i.State}");
