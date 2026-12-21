@@ -20,12 +20,12 @@ const COOKIE = "ddh_acct";
 const SESSION_DAYS = 30;
 const MAX_COLLECTIONS = 50;
 type Acct = { id: string; email: string };
-type AReq = FastifyRequest & { account: Acct };
+export type AReq = FastifyRequest & { account: Acct };
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 const uniq = (ids: string[]) => [...new Set(ids.map((s) => s.toLowerCase()))].sort();
 
 @Injectable()
-class AccountGuard implements CanActivate {
+export class AccountGuard implements CanActivate {
   constructor(@InjectDb() private readonly db: Db) {}
   async canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest<FastifyRequest & { account?: Acct }>();
@@ -236,5 +236,5 @@ class CollectionsController {
   }
 }
 
-@Module({ imports: [PlansModule], controllers: [AccountController, CollectionsController], providers: [AccountGuard] })
+@Module({ imports: [PlansModule], controllers: [AccountController, CollectionsController], providers: [AccountGuard], exports: [AccountGuard] })
 export class AccountsModule {}

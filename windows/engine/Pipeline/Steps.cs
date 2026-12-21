@@ -55,6 +55,13 @@ public sealed class ValidateStep : IStep
         }
         var open = ctx.Open.ToList();
         if (open.Count == 0) return;
+        if (ctx.Status is Api.IPlanStatusClient plans)
+        {
+            bool revoked;
+            try { revoked = await plans.IsRevokedAsync(ctx.Plan.PlanId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { revoked = true; } // fail closed, like release status
+            if (revoked) { foreach (var o in open) o.Decide(ItemStateValues.Blocked, "plan revoked (handed over or access withdrawn) or status unreachable"); return; }
+        }
         IReadOnlyList<ReleaseStatus> statuses;
         try { statuses = await ctx.Status.GetAsync(open.Select(o => o.Item.Variant.Id), ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)

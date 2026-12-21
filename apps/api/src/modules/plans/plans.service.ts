@@ -72,6 +72,7 @@ export class PlansService {
     if (!token) throw new UnauthorizedException();
     const p = await this.db.query.plans.findFirst({ where: eq(plans.id, id) });
     if (!p || !safeEqualHex(p.tokenHash, sha256(token))) throw new UnauthorizedException();
+    if (p.revokedAt) throw new GoneException("plan revoked");
     if (p.tokenExpiresAt < new Date()) throw new UnauthorizedException("access token expired");
     return p;
   }
@@ -83,5 +84,18 @@ export class PlansService {
   async signed(id: string, bearer?: string) {
     const p = await this.authorised(id, bearer);
     return { payload: p.payload, sig: p.sig, keyId: p.keyId };
+  }
+
+  /** Live check used by the engine before installing: a revoked plan must not run, even from a saved .ddplan file. */
+  async revoked(id: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundException();
+    const p = await this.db.query.plans.findFirst({ where: eq(plans.id, id), columns: { revokedAt: true } });
+    if (!p) throw new NotFoundException();
+    return { planId: id, revoked: p.revokedAt !== null };
+  }
+
+  /** Ends all access to a plan: no fetch, no handoff, no run. */
+  async revoke(id: string) {
+    await this.sql`update plans set revoked_at = coalesce(revoked_at, now()), handoff_code = null, token_expires_at = least(token_expires_at, now()) where id = ${id}`;
   }
 }

@@ -74,6 +74,8 @@ export const plans = pgTable("plans", {
   tokenExpiresAt: timestamp({ withTimezone: true }).notNull(),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  // Phase 4: a revoked plan can no longer be fetched, exchanged or run (the engine checks it live).
+  revokedAt: timestamp({ withTimezone: true }),
 });
 
 export const users = pgTable("users", {
@@ -157,3 +159,36 @@ export const collectionRevisions = pgTable("collection_revisions", {
   note: text().notNull().default(""),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex().on(t.collectionId, t.rev)]);
+
+// Phase 4: technician mode. A technician is a personal account with a business profile.
+export const technicianProfiles = pgTable("technician_profiles", {
+  accountId: uuid().primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
+  businessName: text().notNull(),
+  contact: text().notNull().default(""),
+  brandColor: text().notNull().default("#2563eb"),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const jobStatus = pgEnum("job_status", ["pending", "approved", "declined", "handed_over", "revoked", "expired"]);
+
+export const techJobs = pgTable("tech_jobs", {
+  id: uuid().primaryKey().defaultRandom(),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  customerName: text().notNull(),
+  packageIds: uuid().array().notNull(),
+  status: jobStatus().notNull().default("pending"),
+  approvalTokenHash: text().notNull().unique(),
+  approvalExpiresAt: timestamp({ withTimezone: true }).notNull(),
+  approvedAt: timestamp({ withTimezone: true }),
+  approvedByName: text(),
+  approvedItems: jsonb(), // [{packageId, name, version, scope}] exactly as the customer saw them
+  declinedAt: timestamp({ withTimezone: true }),
+  planId: uuid().references(() => plans.id),
+  jobTokenHash: text(),
+  results: jsonb(),
+  resultsAt: timestamp({ withTimezone: true }),
+  handedOverAt: timestamp({ withTimezone: true }),
+  revokedAt: timestamp({ withTimezone: true }),
+  revokedBy: text(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.accountId), index().on(t.planId)]);

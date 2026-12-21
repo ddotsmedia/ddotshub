@@ -98,3 +98,33 @@ public class ScheduledRunTests : IDisposable
         public Task<SignedPlan?> GetClientReleaseAsync(string channel, CancellationToken ct = default) => inner.GetClientReleaseAsync(channel, ct);
     }
 }
+
+public class RevocationTests
+{
+    sealed class RevocableStatus(bool revoked, bool unreachable = false) : Api.IReleaseStatusClient, Api.IPlanStatusClient
+    {
+        public Task<IReadOnlyList<ReleaseStatus>> GetAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ReleaseStatus>>(ids.Select(i => new ReleaseStatus(null, i, "approved")).ToList());
+        public Task<bool> IsRevokedAsync(string planId, CancellationToken ct = default) => unreachable ? throw new HttpRequestException("down") : Task.FromResult(revoked);
+    }
+
+    [Theory]
+    [InlineData(true, false)] [InlineData(false, true)]
+    public async Task Revoked_or_unknown_plan_installs_nothing(bool revoked, bool unreachable)
+    {
+        using var h = new Harness();
+        var runner = new Pipeline.PlanRunner(new Pipeline.EngineOptions(h.WinGet, new RevocableStatus(revoked, unreachable), h.Store, h.Signer.Keys) { Consent = true, Now = () => TestSigner.Now });
+        var report = await runner.RunAsync(h.Signer.Sign(TestSigner.Item("7zip.7zip")));
+        Assert.Empty(h.WinGet.InstallCalls);
+        Assert.Contains("revoked", Assert.Single(report.Items).Reason);
+    }
+
+    [Fact]
+    public async Task Live_plan_installs()
+    {
+        using var h = new Harness();
+        var runner = new Pipeline.PlanRunner(new Pipeline.EngineOptions(h.WinGet, new RevocableStatus(false), h.Store, h.Signer.Keys) { Consent = true, Now = () => TestSigner.Now });
+        await runner.RunAsync(h.Signer.Sign(TestSigner.Item("7zip.7zip")));
+        Assert.Equal(["7zip.7zip"], h.WinGet.InstallCalls);
+    }
+}

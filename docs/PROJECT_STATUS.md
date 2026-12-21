@@ -45,3 +45,10 @@ dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 - Engine: `inventory --json`, `schedule --day --at [--auto-install] | --off`, `scheduled-run`. Client Settings: weekly check toggle and automatic user-scope installs.
 - Tests: API vitest 32, contracts 9, engine xunit 63, Playwright account flow + axe on /account (run locally with a fixture app).
 - Not done: email verification and password reset (no mail provider), and the Phase 2 items still in BLOCKED.md.
+
+## Phase 4 (Technician) — built 2026-12-21
+- API: `/v1/tech` (profile, jobs, plan, handover, revoke, report.pdf), `/v1/approve/{token}` (customer view, approve/decline, revoke), `/v1/jobs/{id}/results`, `/v1/plans/{id}/revoked`. Migration `0004_technician_jobs`.
+- Engine/client: live plan-revocation check in Validate (fails closed); job results upload after a run started from a technician code.
+- Web: `/tech` (profile, new job from selection, jobs with install code, hand over, revoke, PDF) and `/approve/{token}` for customers.
+- Tests: API vitest 37, engine xunit 66, Playwright technician + account flows and axe on /tech (local, fixture app).
+- Repair-shop interviews (plan §5 Phase 4) were not done; defaults are listed in ASSUMPTIONS.md under Phase 4.

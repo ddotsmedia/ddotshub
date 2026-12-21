@@ -78,3 +78,13 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 - [schedule] Scheduled updates use Windows Task Scheduler, current user, only while signed in (`/IT`), no stored password. Default Sunday 10:00. Check-only unless the user explicitly turns on automatic installs, which records the consent time.
 - [schedule] Automatic installs cover user-scope updates only, through a fresh signed plan with every normal check; machine-scope updates are always left for review — an unattended UAC prompt is unsafe and confusing.
 - [schedule] The release zip ships `ddotshub-engine.exe` beside `ddotshub.exe` so the scheduled task has a console entry point; the release workflow fails if it is missing.
+
+## Phase 4 (Technician) — defaults in place of the five repair-shop interviews
+- [tech] A technician is a personal account plus a business profile (name, contact, brand colour). No separate signup, no team or staff seats yet — single-person shops are the likely first users; teams belong with Phase 5 org boundaries.
+- [tech] Customers need no account: the technician shares a private approval link (32 random bytes, hashed at rest, valid 7 days, rate limited, redacted in logs, `noindex` + `no-referrer`).
+- [tech] The customer sees the exact apps, versions, scope (admin or per-user), publisher, licence links and possible prompts, and approves by typing their name. That snapshot is stored; if the catalogue changes before the technician creates the plan, the plan is refused and a new job is needed — the customer never approves one version and gets another.
+- [tech] The signed plan uses the job id as its `clientRequestId`, so asking again returns the same plan with a fresh handoff code.
+- [tech] Revocation: the technician (revoke or hand over) or the customer (revoke, until handover) ends access. Revoking sets `plans.revoked_at`, clears the handoff code, expires the access token and the job token. The engine checks `GET /v1/plans/{id}/revoked` before installing and fails closed if it can't, so a saved `.ddplan` copy stops working too ("handover ends access").
+- [tech] Results reach the job through a job token issued at handoff (not the 30-minute plan token, since installs can take longer); the upload is refused after handover or revocation.
+- [tech] Branded PDF report: business header in the brand colour, customer, approval name and time, approved apps, per-app results (simulated/live-ci marked), handover/revocation time. Generated on request with pdfkit; not stored. No logo upload yet — avoids file storage and image validation.
+- [tech] No pricing, invoicing or customer contact data beyond the name the technician types — plan keeps billing for Phase 5.
