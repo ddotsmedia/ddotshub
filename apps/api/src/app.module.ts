@@ -8,6 +8,7 @@ import { HandoffModule } from "./modules/handoff/handoff.module.js";
 import { ReleasesModule } from "./modules/releases/releases.module.js";
 import { AdminModule } from "./modules/admin/admin.module.js";
 import { JobsModule } from "./jobs/jobs.module.js";
+import { UpdatesModule } from "./modules/updates/updates.module.js";
 
-@Module({ imports: [DbModule, HealthModule, AppsModule, PacksModule, PlansModule, HandoffModule, ReleasesModule, AdminModule, JobsModule] })
+@Module({ imports: [DbModule, HealthModule, AppsModule, PacksModule, PlansModule, HandoffModule, ReleasesModule, AdminModule, UpdatesModule, JobsModule] })
 export class AppModule {}

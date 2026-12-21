@@ -14,8 +14,8 @@ import { ZodPipe } from "../../lib/zod-pipe.js";
 const COOKIE = "ddh_admin";
 const SESSION_HOURS = 8;
 type Role = "reviewer" | "admin";
-type AdminUser = { id: string; email: string; role: Role };
-const Roles = (...r: Role[]) => SetMetadata("roles", r);
+export type AdminUser = { id: string; email: string; role: Role };
+export const Roles = (...r: Role[]) => SetMetadata("roles", r);
 
 const Login = z.object({ email: z.email().max(200), password: z.string().min(1).max(200) });
 const Evidence = z.array(z.record(z.string(), z.unknown())).min(1).max(20); // e.g. [{type:"sandbox-run", report:"…", result:"installed"}]
@@ -26,7 +26,7 @@ const AddEvidence = z.object({ evidence: Evidence });
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 @Injectable()
-class AdminGuard implements CanActivate {
+export class AdminGuard implements CanActivate {
   constructor(@InjectDb() private readonly db: Db, private readonly reflector: Reflector) {}
   async canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest<FastifyRequest & { admin?: AdminUser }>();
@@ -126,5 +126,5 @@ class AdminController {
   }
 }
 
-@Module({ controllers: [AdminController], providers: [AdminGuard] })
+@Module({ controllers: [AdminController], providers: [AdminGuard], exports: [AdminGuard] })
 export class AdminModule {}

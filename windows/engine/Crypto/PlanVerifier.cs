@@ -20,12 +20,7 @@ public static class PlanVerifier
     /// <summary>Verifies the ECDSA P-256 signature over the exact payload bytes BEFORE parsing, then expiry and item shape.</summary>
     public static PlanPayload Verify(SignedPlan sp, IReadOnlyDictionary<string, ECDsa> keys, DateTimeOffset now)
     {
-        if (!keys.TryGetValue(sp.KeyId, out var key)) throw new PlanRejected("unknown key");
-        byte[] bytes, sig;
-        try { bytes = Convert.FromBase64String(sp.Payload); sig = Convert.FromBase64String(sp.Sig); }
-        catch (FormatException) { throw new PlanRejected("malformed plan"); }
-        if (!key.VerifyData(bytes, sig, HashAlgorithmName.SHA256)) // IEEE P1363 is the .NET default
-            throw new PlanRejected("bad signature");
+        var bytes = VerifiedBytes(sp, keys);
         PlanPayload p;
         try { p = JsonSerializer.Deserialize(bytes, ContractsJson.Default.PlanPayload) ?? throw new PlanRejected("empty plan"); }
         catch (JsonException) { throw new PlanRejected("malformed plan"); }
@@ -36,6 +31,18 @@ public static class PlanVerifier
             if (i.Variant is null || i.Variant.Source != "winget" || !SourceId.IsValid(i.Variant.SourceId) || !ScopeValues.All.Contains(i.Variant.Scope) || !ArchValues.All.Contains(i.Variant.Arch))
                 throw new PlanRejected("bad item");
         return p;
+    }
+
+    /// <summary>Checks the ECDSA P-256 signature of any signed envelope (plans and client-release manifests) and returns the signed bytes.</summary>
+    internal static byte[] VerifiedBytes(SignedPlan sp, IReadOnlyDictionary<string, ECDsa> keys)
+    {
+        if (!keys.TryGetValue(sp.KeyId, out var key)) throw new PlanRejected("unknown key");
+        byte[] bytes, sig;
+        try { bytes = Convert.FromBase64String(sp.Payload); sig = Convert.FromBase64String(sp.Sig); }
+        catch (FormatException) { throw new PlanRejected("malformed plan"); }
+        if (!key.VerifyData(bytes, sig, HashAlgorithmName.SHA256)) // IEEE P1363 is the .NET default
+            throw new PlanRejected("bad signature");
+        return bytes;
     }
 
     public static SignedPlan Read(string json) =>

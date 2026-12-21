@@ -49,3 +49,19 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 - [proof] Windows Sandbox is not available on GitHub-hosted runners (no nested virtualisation), so the `vm-proof` job runs the same scripts on a disposable `windows-2025` runner and labels evidence `live-ci` — as build prompt §8 allows.
 - [proof] The proof generates a one-off signing key per run and embeds its public half into the engine it publishes — the proof never needs production keys.
 - [load] k6 dataset is 100 synthetic approved apps in a separate `ddotshub_load` database (`apps/api/scripts/seed-load.ts`, refuses any other DB name).
+
+## Phase 2 (Windows beta)
+- [updates] Update checks are manual and only offer; selected updates become a fresh signed plan (`POST /v1/plans`) that goes through the normal review, consent, validation and live withdrawal check — plan §4 says a newer release is never silently substituted.
+- [updates] The check sends only WinGet ids and versions from `winget export`; ids that are not plain WinGet ids (ARP entries, paths) are dropped on the PC, max 500 — keeps the privacy rule (no paths, names or machine data).
+- [updates] An installed version newer than the reviewed one is reported as `newer_installed` and left alone — never downgrade.
+- [reports] Install reports are opt-in, off by default, stored in `state.db` `settings`; the payload is package id, version, state, exit code plus client version and evidence label — evidence is needed so simulated runs never count toward the §6 98 % gate. No IP, run id, plan id or reason text is stored.
+- [reports] Mixed-evidence runs are reported as `simulated` — a report never claims more than its weakest item.
+- [reports] `/v1/admin/reports/summary` success % excludes `cancelled` and `blocked` from the denominator — plan §6 says skips, cancellations and blocks are reported separately.
+- [client-release] Client release manifests are signed with the plan key (ECDSA P-256) in the same envelope as plans, with `kind: "client-release"`; both verifiers reject the other type — one key pair to manage, no cross-use.
+- [client-release] Manifests are created by an admin (`POST /v1/admin/client-releases`) after the zip is hosted at its final https URL; the release workflow outputs the sha256 and body — the hosting location (VPS static dir or object storage) is not chosen yet, and the private repo's GitHub release assets aren't publicly downloadable.
+- [client-release] The beta channel also receives a newer stable build; stable never sees betas — beta testers should not be stranded on old betas.
+- [client-release] The client downloads, checks the SHA-256 from the signed manifest and shows the file; it never runs the installer itself — keeps the "never execute anything from the network without the user" rule; auto-update can come later.
+- [client] New client builds default to the `beta` channel; users can switch in Settings.
+- [signing] Code signing is pluggable (`windows/signing/sign.ps1`: none | selfsigned | pfx | ksp), chosen by the `SIGNING_PROVIDER` variable; stable refuses none/selfsigned — the OV cert + cloud-HSM vendor isn't chosen, and every UAE-available vendor (DigiCert KeyLocker, SSL.com eSigner, GlobalSign, Certum) signs through a KSP + `signtool /sha1`.
+- [signing] CI proves the signing plumbing with a throwaway self-signed certificate on every PR; that output is never published.
+- [versions] Engine and client bumped to 0.2.0; release builds set the version with `-p:Version=`.

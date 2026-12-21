@@ -30,3 +30,26 @@ describe("contracts", () => {
     expect(CreatePlanReq.safeParse({ clientRequestId: crypto.randomUUID(), packageIds: ids }).success).toBe(false);
   });
 });
+
+describe("phase 2 contracts", async () => {
+  const { ClientReleasePayload, InstallReport, UpdateCheckReq } = await import("./index.js");
+  const rel = { v: 1, kind: "client-release", channel: "beta", version: "0.2.0", url: "https://ddotshub.com/dl/ddotshub-0.2.0-win-x64.zip", sha256: "a".repeat(64), publishedAt: "2026-12-21T00:00:00Z", keyId: "k", notes: "" };
+  it("client release must be https with a hex sha256", () => {
+    expect(ClientReleasePayload.safeParse(rel).success).toBe(true);
+    expect(ClientReleasePayload.safeParse({ ...rel, url: "http://x.y/z.zip" }).success).toBe(false);
+    expect(ClientReleasePayload.safeParse({ ...rel, sha256: "xyz" }).success).toBe(false);
+    expect(ClientReleasePayload.safeParse({ ...rel, kind: "plan" }).success).toBe(false);
+  });
+  it("a plan payload is never a client release", () => {
+    const p = JSON.parse(Buffer.from(fx("plan.valid.json").payload, "base64").toString());
+    expect(ClientReleasePayload.safeParse(p).success).toBe(false);
+  });
+  it("update check only accepts WinGet ids", () => {
+    expect(UpdateCheckReq.safeParse({ items: [{ sourceId: "7zip.7zip", version: "24.09" }] }).success).toBe(true);
+    expect(UpdateCheckReq.safeParse({ items: [{ sourceId: "C:\\Users\\me\\x.exe", version: "1" }] }).success).toBe(false);
+  });
+  it("install reports carry no free text", () => {
+    const r = InstallReport.parse({ clientVersion: "0.2.0", evidence: "live", items: [{ packageId: crypto.randomUUID(), version: "1", state: "installed", exitCode: 0, reason: "C:\\Users\\me" }] });
+    expect(Object.keys(r.items[0])).not.toContain("reason");
+  });
+});

@@ -1,0 +1,83 @@
+{
+  "$id": "https://ddotshub/schema/InstallReport.json",
+  "title": "InstallReport",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "clientVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[0-9A-Za-z.+-]+$"
+    },
+    "evidence": {
+      "type": "string",
+      "enum": [
+        "live",
+        "live-ci",
+        "simulated"
+      ]
+    },
+    "items": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "current",
+              "cancelled",
+              "blocked",
+              "restart_pending",
+              "failed",
+              "unconfirmed"
+            ]
+          },
+          "exitCode": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "packageId",
+          "version",
+          "state",
+          "exitCode"
+        ]
+      }
+    }
+  },
+  "required": [
+    "clientVersion",
+    "evidence",
+    "items"
+  ]
+}

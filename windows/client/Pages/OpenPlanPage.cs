@@ -27,7 +27,9 @@ public sealed partial class OpenPlanPage : Page
                 var f = await picker.PickSingleFileAsync();
                 if (f is not null) await Load(f.Path, null);
             }),
-            error);
+            error,
+            Ui.Btn("Check for app updates", (_, _) => w.Show(new UpdatesPage(w))),
+            Ui.Btn("Settings and ddotshub updates", (_, _) => w.Show(new SettingsPage(w))));
         if (w.Session.LaunchArg is { } arg && arg.EndsWith(".ddplan", StringComparison.OrdinalIgnoreCase) && File.Exists(arg)) _ = Load(arg, null);
     }
 }

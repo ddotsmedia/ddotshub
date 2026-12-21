@@ -98,3 +98,30 @@ export const auditLog = pgTable("audit_log", {
   data: jsonb().notNull().default({}),
   at: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+export const clientChannel = pgEnum("client_channel", ["beta", "stable"]);
+
+// Signed client release manifests served by GET /v1/client/latest. Rows are never deleted; withdrawal is a flag.
+export const clientReleases = pgTable("client_releases", {
+  id: uuid().primaryKey().defaultRandom(),
+  channel: clientChannel().notNull(),
+  version: text().notNull(),
+  payload: text().notNull(),
+  sig: text().notNull(),
+  keyId: text().notNull(),
+  withdrawn: boolean().notNull().default(false),
+  createdBy: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex().on(t.channel, t.version)]);
+
+// Opt-in anonymous install results: no IP, run id, plan id, machine or user data is stored.
+export const installReports = pgTable("install_reports", {
+  id: uuid().primaryKey().defaultRandom(),
+  packageId: uuid().notNull().references(() => packages.id),
+  version: text(),
+  state: text().notNull(),
+  exitCode: integer(),
+  evidence: text().notNull(),
+  clientVersion: text().notNull(),
+  receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.packageId, t.version)]);

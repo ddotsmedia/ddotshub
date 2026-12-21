@@ -47,6 +47,22 @@ public static class EvidenceValues
     public static readonly IReadOnlySet<string> All = new HashSet<string> { "live", "live-ci", "simulated" };
 }
 
+public static class UpdateStatusValues
+{
+    public const string UpdateAvailable = "update_available";
+    public const string Current = "current";
+    public const string NewerInstalled = "newer_installed";
+    public const string NotInCatalogue = "not_in_catalogue";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { "update_available", "current", "newer_installed", "not_in_catalogue" };
+}
+
+public static class ClientChannelValues
+{
+    public const string Beta = "beta";
+    public const string Stable = "stable";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { "beta", "stable" };
+}
+
 public sealed record Variant(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("arch")] string Arch,
@@ -116,6 +132,54 @@ public sealed record ReleaseStatus(
     [property: JsonPropertyName("approval")] string Approval
 );
 
+public sealed record InstalledItem(
+    [property: JsonPropertyName("sourceId")] string SourceId,
+    [property: JsonPropertyName("version")] string Version
+);
+
+public sealed record UpdateCheckReq(
+    [property: JsonPropertyName("items")] IReadOnlyList<InstalledItem> Items
+);
+
+public sealed record UpdateCheckItem(
+    [property: JsonPropertyName("sourceId")] string SourceId,
+    [property: JsonPropertyName("installedVersion")] string InstalledVersion,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("packageId")] string? PackageId,
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("approvedVersion")] string? ApprovedVersion
+);
+
+public sealed record UpdateCheckRes(
+    [property: JsonPropertyName("checkedAt")] DateTimeOffset CheckedAt,
+    [property: JsonPropertyName("items")] IReadOnlyList<UpdateCheckItem> Items
+);
+
+public sealed record ReportItem(
+    [property: JsonPropertyName("packageId")] string PackageId,
+    [property: JsonPropertyName("version")] string? Version,
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("exitCode")] int? ExitCode
+);
+
+public sealed record InstallReport(
+    [property: JsonPropertyName("clientVersion")] string ClientVersion,
+    [property: JsonPropertyName("evidence")] string Evidence,
+    [property: JsonPropertyName("items")] IReadOnlyList<ReportItem> Items
+);
+
+public sealed record ClientReleasePayload(
+    [property: JsonPropertyName("v")] int V,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("version")] string Version,
+    [property: JsonPropertyName("url")] string Url,
+    [property: JsonPropertyName("sha256")] string Sha256,
+    [property: JsonPropertyName("publishedAt")] DateTimeOffset PublishedAt,
+    [property: JsonPropertyName("keyId")] string KeyId,
+    [property: JsonPropertyName("notes")] string Notes
+);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(Variant))]
 [JsonSerializable(typeof(PlanItem))]
@@ -125,5 +189,12 @@ public sealed record ReleaseStatus(
 [JsonSerializable(typeof(ItemResult))]
 [JsonSerializable(typeof(RunReport))]
 [JsonSerializable(typeof(ReleaseStatus))]
+[JsonSerializable(typeof(InstalledItem))]
+[JsonSerializable(typeof(UpdateCheckReq))]
+[JsonSerializable(typeof(UpdateCheckItem))]
+[JsonSerializable(typeof(UpdateCheckRes))]
+[JsonSerializable(typeof(ReportItem))]
+[JsonSerializable(typeof(InstallReport))]
+[JsonSerializable(typeof(ClientReleasePayload))]
 [JsonSerializable(typeof(IReadOnlyList<ReleaseStatus>))]
 public partial class ContractsJson : JsonSerializerContext { }

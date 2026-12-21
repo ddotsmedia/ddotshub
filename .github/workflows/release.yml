@@ -1,17 +1,65 @@
-name: Release (signed Windows client) — stub
-# Kept separate from CI on purpose: release signing needs an OV code-signing certificate in a cloud HSM (see docs/BLOCKED.md).
-on: { workflow_dispatch: { inputs: { version: { description: "Client version", required: true } } } }
+name: Release (Windows client)
+# Kept separate from CI on purpose: it runs only by hand, behind the `signing` environment (required reviewers),
+# and is the only workflow that can see signing secrets. Signing is pluggable (windows/signing/sign.ps1):
+#   repo/environment variable SIGNING_PROVIDER = none | selfsigned | pfx | ksp   (default none)
+# Stable releases refuse none/selfsigned. The real OV certificate + cloud HSM is still to be bought (docs/BLOCKED.md).
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "Client version (semver, e.g. 0.2.0 or 0.2.0-beta.1)", required: true }
+      channel: { description: "beta or stable", required: true, default: beta, type: choice, options: [beta, stable] }
 permissions: { contents: read }
 jobs:
-  sign:
+  build-sign:
     runs-on: windows-2025
-    environment: signing # requires manual approval
+    environment: signing
+    timeout-minutes: 40
+    env:
+      SIGNING_PROVIDER: ${{ vars.SIGNING_PROVIDER || 'none' }}
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: "10.0.x" }
-      - run: dotnet publish windows/client -c Release -r win-x64 -p:Platform=x64 -o out/client
-      - name: Sign (not configured)
+      - name: Validate inputs
+        shell: pwsh
         run: |
-          echo "::error::No code-signing provider configured. Add the HSM signing step here once the certificate exists."
-          exit 1
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "version must be semver" }
+          if ($env:CHANNEL -eq 'stable' -and $env:VERSION -match '-') { throw "stable versions cannot carry a pre-release suffix" }
+          $keys = Get-ChildItem windows/engine/Crypto/keys -Filter 'ddh-prod-*.pem' -ErrorAction SilentlyContinue
+          if (-not $keys) {
+            if ($env:CHANNEL -eq 'stable') { throw "no production plan keys committed (windows/engine/Crypto/keys/ddh-prod-*.pem)" }
+            Write-Warning "beta build without production plan keys: it will reject production plans"
+          }
+      - name: Test
+        run: dotnet test windows/engine.tests -c Release --logger "console;verbosity=minimal"
+      - name: Publish client
+        run: dotnet publish windows/client -c Release -r win-x64 -p:Platform=x64 -p:Version=${{ inputs.version }} -o out/ddotshub
+      - name: Sign (${{ env.SIGNING_PROVIDER }})
+        shell: pwsh
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+          SIGNING_CERT_SHA1: ${{ secrets.SIGNING_CERT_SHA1 }}
+          SIGNING_SETUP_SCRIPT: ${{ secrets.SIGNING_SETUP_SCRIPT }}
+          SIGNING_TIMESTAMP_URL: ${{ vars.SIGNING_TIMESTAMP_URL }}
+        run: ./windows/signing/sign.ps1 -Path out/ddotshub -Provider $env:SIGNING_PROVIDER -Channel $env:CHANNEL
+      - name: Package + manifest input
+        shell: pwsh
+        run: |
+          $zip = "ddotshub-$env:VERSION-win-x64.zip"
+          Compress-Archive -Path out/ddotshub/* -DestinationPath $zip
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          # Body for POST /v1/admin/client-releases once the zip is hosted at its final https URL (see docs/RUNBOOK.md).
+          [ordered]@{ channel = $env:CHANNEL; version = $env:VERSION; file = $zip; sha256 = $sha; signing = (Get-Content out/ddotshub/SIGNING.txt -Raw).Trim() } |
+            ConvertTo-Json | Set-Content client-release.json
+          Get-Content client-release.json
+          "| file | sha256 | signing |`n|---|---|---|`n| $zip | ``$sha`` | $env:SIGNING_PROVIDER |" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ddotshub-${{ inputs.version }}-win-x64
+          path: |
+            ddotshub-${{ inputs.version }}-win-x64.zip
+            client-release.json
+          retention-days: 90
