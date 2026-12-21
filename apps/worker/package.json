@@ -1,0 +1,23 @@
+{
+  "name": "@ddotshub/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin entry that runs the API's pg-boss jobs without HTTP. Unused in Phase 1 (jobs run inside the API with WORKER_ENABLED=true).",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "test": "echo 'worker: covered by api tests'",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@ddotshub/api": "workspace:*",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/common": "^12.7.3",
+    "reflect-metadata": "^0.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1.7
+FROM node:24-alpine AS build
+WORKDIR /repo
+RUN corepack enable
+ENV NEXT_TELEMETRY_DISABLED=1
+# Rewrites are compiled at build time; Nginx also routes /v1/ straight to the API in production.
+ARG API_INTERNAL_URL=http://api:3411
+ENV API_INTERNAL_URL=${API_INTERNAL_URL}
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile --filter "@ddotshub/web..."
+COPY packages/contracts packages/contracts
+COPY apps/web apps/web
+RUN pnpm --filter @ddotshub/contracts build && pnpm --filter @ddotshub/web build
+
+FROM node:24-alpine
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3410 HOSTNAME=0.0.0.0
+WORKDIR /app
+COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
+COPY --from=build --chown=node:node /repo/apps/web/.next/static ./apps/web/.next/static
+USER node
+EXPOSE 3410
+HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1:3410/robots.txt || exit 1
+CMD ["node", "apps/web/server.js"]

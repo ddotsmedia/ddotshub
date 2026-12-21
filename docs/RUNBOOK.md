@@ -1,0 +1,25 @@
+# Runbook
+
+## Blast-radius check (VPS, read-only) — not yet run
+No VPS access was supplied (see BLOCKED.md). Before the first deploy, run in a normal-mode session and paste the findings here:
+```
+ss -tlnp | grep -E ':(3410|3411|80|443)\b'
+sudo nginx -T 2>/dev/null | grep -E 'server_name|listen' | sort -u
+pm2 jlist | jq -r '.[].name'
+docker ps --format '{{.Names}} {{.Ports}}'; docker compose ls
+free -m; df -h /; nproc; uptime
+```
+Rules: ddotshub shares no Postgres/Redis/Meilisearch; on a port clash change ddotshub's ports only; skip the deploy if free RAM after deploy would drop below 1 GB.
+
+## First deploy
+1. `sudo mkdir -p /opt/ddotshub && cd /opt/ddotshub`; copy `infra/docker-compose.yml`; write `.env` from secrets (`chmod 600 .env`). Keys: see `.env.example`.
+2. Add repo secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (environment `production`). Merge to `main` → CI → `deploy.yml` pushes `ghcr.io/ddotsmedia/ddotshub-{api,web}:<sha>`, SSHes in, `docker compose -p ddotshub pull && up -d`, health-checks `:3411/readyz` and `:3410/`, rolls back to `.last_tag` on failure.
+3. Nginx (only once DNS already points here): `envsubst '${DDOTSHUB_DOMAIN}' < ddotshub.conf.tmpl > /etc/nginx/sites-available/ddotshub.conf`, enable, `sudo nginx -t && sudo systemctl reload nginx`, then certbot `--nginx -d $DDOTSHUB_DOMAIN --redirect`.
+4. Seed the first admin: `docker compose -p ddotshub exec -e ADMIN_EMAIL=… -e ADMIN_PASSWORD=… api node dist/scripts/seed-admin.js`. Never run `seed.js` in production (it refuses).
+
+## Operations
+- Restart: `docker compose -p ddotshub up -d`. Logs: `docker compose -p ddotshub logs -f --since 10m api web`.
+- Rollback: `TAG=<previous sha> docker compose -p ddotshub up -d` (`.last_tag` holds the last good sha).
+- Emergency withdrawal: `/admin/review` → Withdraw. Clients check `/v1/releases/status` before every install, so new runs are blocked immediately; restore requires fresh evidence.
+- Backups: `docker compose -p ddotshub exec db pg_dump -U ddotshub ddotshub | gzip > ddotshub-$(date +%F).sql.gz`; restore-test into an isolated DB before launch (plan §6).
+- Forbidden: `docker system prune`, volume prune, `docker compose down -v`, touching other projects' nginx/compose/PM2 entries.

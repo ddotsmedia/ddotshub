@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - apps/*
+  - tests/e2e
+onlyBuiltDependencies:
+  - argon2
+  - esbuild
+  - sharp

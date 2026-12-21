@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "outDir": "dist-scripts", "rootDir": "scripts", "declaration": false }, "include": ["scripts"] }

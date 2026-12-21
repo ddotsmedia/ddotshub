@@ -1,0 +1,22 @@
+{
+  "$id": "https://ddotshub/schema/SignedPlan.json",
+  "title": "SignedPlan",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "payload": {
+      "type": "string"
+    },
+    "sig": {
+      "type": "string"
+    },
+    "keyId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "payload",
+    "sig",
+    "keyId"
+  ]
+}

@@ -1,0 +1,31 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-bg: var(--ddh-bg);
+  --color-surface: var(--ddh-surface);
+  --color-surface-2: var(--ddh-surface-2);
+  --color-fg: var(--ddh-fg);
+  --color-muted: var(--ddh-muted);
+  --color-line: var(--ddh-border);
+  --color-accent: var(--ddh-accent);
+  --color-accent-fg: var(--ddh-accent-fg);
+  --color-accent-soft: var(--ddh-accent-soft);
+  --color-ok: var(--ddh-ok);
+  --color-warn: var(--ddh-warn);
+  --color-danger: var(--ddh-danger);
+  --font-sans: var(--ddh-font);
+  --font-display: var(--ddh-font-display);
+  --radius-ddh: var(--ddh-radius);
+}
+
+html { background: var(--ddh-bg); color: var(--ddh-fg); font-family: var(--ddh-font); }
+body { min-height: 100dvh; }
+:focus-visible { outline: 3px solid var(--ddh-focus); outline-offset: 2px; border-radius: 6px; }
+.skip-link { position: absolute; inset-inline-start: 1rem; inset-block-start: -4rem; z-index: 100; }
+.skip-link:focus { inset-block-start: 1rem; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

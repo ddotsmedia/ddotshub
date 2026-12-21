@@ -1,0 +1,36 @@
+/* Provisional ddotshub theme tokens. Replace values when Ddotsmedia brand files arrive; components only use these variables. */
+:root {
+  --ddh-bg: #f6f5f1;
+  --ddh-surface: #ffffff;
+  --ddh-surface-2: #eeece6;
+  --ddh-fg: #16171a;
+  --ddh-muted: #5d6067;
+  --ddh-border: #dcd9d0;
+  --ddh-accent: #0b5cad;
+  --ddh-accent-fg: #ffffff;
+  --ddh-accent-soft: #dce9f7;
+  --ddh-ok: #1d7a46;
+  --ddh-warn: #9a5b00;
+  --ddh-danger: #b3261e;
+  --ddh-focus: #0b5cad;
+  --ddh-radius: 10px;
+  --ddh-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", sans-serif;
+  --ddh-font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+.dark {
+  --ddh-bg: #111214;
+  --ddh-surface: #1a1c1f;
+  --ddh-surface-2: #24272b;
+  --ddh-fg: #ecebe7;
+  --ddh-muted: #a3a6ad;
+  --ddh-border: #33363c;
+  --ddh-accent: #6aa8ea;
+  --ddh-accent-fg: #0b1420;
+  --ddh-accent-soft: #1b2b3d;
+  --ddh-ok: #5cc48a;
+  --ddh-warn: #e0a54a;
+  --ddh-danger: #f08a80;
+  --ddh-focus: #8cc0f5;
+  color-scheme: dark;
+}

@@ -1,0 +1,100 @@
+import { pgTable, uuid, text, timestamp, jsonb, pgEnum, integer, uniqueIndex, index, boolean } from "drizzle-orm/pg-core";
+
+export const approval = pgEnum("approval", ["candidate", "approved", "withdrawn", "expired"]);
+export const role = pgEnum("role", ["reviewer", "admin"]);
+
+// search_tsv (generated tsvector) + trigram indexes are added in drizzle/0001_search_and_guards.sql
+export const applications = pgTable("applications", {
+  id: uuid().primaryKey().defaultRandom(),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  aliases: text().array().notNull().default([]),
+  publisher: text().notNull(),
+  category: text().notNull(),
+  summary: text().notNull().default(""),
+  licenceUrl: text(),
+  homepage: text(),
+});
+
+export const packages = pgTable("packages", {
+  id: uuid().primaryKey().defaultRandom(),
+  applicationId: uuid().notNull().references(() => applications.id),
+  source: text().notNull().default("winget"),
+  sourceId: text().notNull(),
+}, (t) => [uniqueIndex().on(t.source, t.sourceId)]);
+
+// Immutable: a DB trigger rejects UPDATE/DELETE.
+export const releases = pgTable("releases", {
+  id: uuid().primaryKey().defaultRandom(),
+  packageId: uuid().notNull().references(() => packages.id),
+  version: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex().on(t.packageId, t.version)]);
+
+export const variants = pgTable("variants", {
+  id: uuid().primaryKey().defaultRandom(),
+  releaseId: uuid().notNull().references(() => releases.id),
+  arch: text().notNull(),
+  scope: text().notNull(),
+  publisher: text().notNull(),
+  expectedSha256: text(),
+  knownPrompts: text().array().notNull().default([]),
+  downloadBytes: integer(),
+  approval: approval().notNull().default("candidate"),
+  approvalExpiresAt: timestamp({ withTimezone: true }),
+  lastTestedAt: timestamp({ withTimezone: true }),
+  testEvidence: jsonb().notNull().default([]),
+}, (t) => [index().on(t.approval), uniqueIndex().on(t.releaseId, t.arch, t.scope)]);
+
+export const packs = pgTable("packs", {
+  id: uuid().primaryKey().defaultRandom(),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  summary: text().notNull().default(""),
+});
+
+export const packRevisions = pgTable("pack_revisions", {
+  id: uuid().primaryKey().defaultRandom(),
+  packId: uuid().notNull().references(() => packs.id),
+  rev: integer().notNull(),
+  packageIds: uuid().array().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex().on(t.packId, t.rev)]);
+
+export const plans = pgTable("plans", {
+  id: uuid().primaryKey().defaultRandom(),
+  clientRequestId: uuid().notNull().unique(),
+  requestHash: text().notNull(),
+  payload: text().notNull(),
+  sig: text().notNull(),
+  keyId: text().notNull(),
+  tokenHash: text().notNull(),
+  handoffCode: text().unique(),
+  handoffUsed: boolean().notNull().default(false),
+  tokenExpiresAt: timestamp({ withTimezone: true }).notNull(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const users = pgTable("users", {
+  id: uuid().primaryKey().defaultRandom(),
+  email: text().notNull().unique(),
+  pwHash: text().notNull(),
+  role: role().notNull(),
+});
+
+export const sessions = pgTable("sessions", {
+  idHash: text().primaryKey(),
+  userId: uuid().notNull().references(() => users.id),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+});
+
+// Append-only: a DB trigger rejects UPDATE/DELETE.
+export const auditLog = pgTable("audit_log", {
+  id: uuid().primaryKey().defaultRandom(),
+  actor: text().notNull(),
+  action: text().notNull(),
+  target: text().notNull(),
+  data: jsonb().notNull().default({}),
+  at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});

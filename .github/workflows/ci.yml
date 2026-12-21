@@ -1,0 +1,131 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+  schedule: [{ cron: "23 2 * * *" }] # nightly vm-proof
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  node:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: ddotshub, POSTGRES_PASSWORD: ddotshub, POSTGRES_DB: ddotshub }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ddotshub" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://ddotshub:ddotshub@127.0.0.1:5432/ddotshub
+      TEST_DATABASE_URL: postgres://ddotshub:ddotshub@127.0.0.1:5432/ddotshub_test
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Contract drift (TS -> JSON Schema -> C#)
+        run: pnpm contracts:gen && git diff --exit-code -- packages/contracts/schema windows/engine/Contracts
+      - run: pnpm -r build
+      - run: pnpm -r lint
+      - name: Unit + API tests (vitest)
+        run: pnpm -r test
+      - name: Migrate, import candidates, dev seed
+        working-directory: apps/api
+        run: |
+          node dist/scripts/gen-keys.js ddh-ci
+          node --env-file=../../.env.local dist/scripts/migrate.js
+          node --env-file=../../.env.local dist/scripts/import-candidates.js
+          node --env-file=../../.env.local dist/scripts/seed.js
+          ADMIN_EMAIL=admin@ci.local ADMIN_PASSWORD=ci-password-123456 node --env-file=../../.env.local dist/scripts/seed-admin.js
+      - name: Start API + web
+        run: |
+          (cd apps/api && WORKER_ENABLED=false LOG_FILE=$RUNNER_TEMP/api.log nohup node --env-file=../../.env.local dist/src/main.js > $RUNNER_TEMP/api.out 2>&1 &)
+          (cd apps/web && nohup pnpm start > $RUNNER_TEMP/web.out 2>&1 &)
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3411/readyz >/dev/null && curl -fsS -o /dev/null http://127.0.0.1:3410/ && break; sleep 1; done
+      - name: Playwright (360/768/1440, keyboard, axe)
+        working-directory: tests/e2e
+        run: pnpm exec playwright install --with-deps chromium && pnpm exec playwright test --trace off
+      - name: Log scan (tokens, user names, profile paths)
+        run: node apps/api/dist/scripts/logscan.js $RUNNER_TEMP/api.log
+      - name: Load test dataset (separate ddotshub_load DB)
+        env: { DATABASE_URL: "postgres://ddotshub:ddotshub@127.0.0.1:5432/ddotshub_load" }
+        run: |
+          psql postgres://ddotshub:ddotshub@127.0.0.1:5432/ddotshub -c "create database ddotshub_load"
+          cd apps/api && node dist/scripts/migrate.js && node dist/scripts/seed-load.js
+          (API_PORT=3412 WORKER_ENABLED=false LOG_LEVEL=warn nohup node dist/src/main.js > $RUNNER_TEMP/api-load.out 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3412/readyz >/dev/null && break; sleep 1; done
+      - uses: grafana/setup-k6-action@v1
+      - name: k6 search (25 VUs, 60 s, p95 < 300 ms)
+        run: k6 run --no-usage-report -e BASE_URL=http://127.0.0.1:3412 tests/load/search.k6.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: node-logs
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/*.out
+            tests/e2e/playwright-report
+
+  docker:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - run: docker build -f infra/Dockerfile.api -t ddotshub-api:ci .
+      - run: docker build -f infra/Dockerfile.web -t ddotshub-web:ci .
+
+  windows:
+    if: github.event_name != 'schedule'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Build (engine + WinUI 3 client) and test
+        run: dotnet test windows/Ddotshub.sln -c Release -p:Platform=x64 --logger "console;verbosity=minimal"
+
+  vm-proof:
+    # Windows Sandbox is not available on hosted runners (no nested virtualisation): run the same proof on a disposable
+    # windows-2025 runner and label evidence "live-ci". Nightly, manual, or on PRs labelled "vm-proof".
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'vm-proof')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Start runner PostgreSQL
+        shell: pwsh
+        run: |
+          $svc = Get-Service -Name "postgresql*" | Select-Object -First 1
+          Set-Service $svc.Name -StartupType Manual; Start-Service $svc.Name
+          & "$env:PGBIN\psql.exe" -U postgres -c "CREATE ROLE ddotshub LOGIN SUPERUSER PASSWORD 'ddotshub'"
+          & "$env:PGBIN\createdb.exe" -U postgres -O ddotshub ddotshub
+        env: { PGPASSWORD: root }
+      - name: Three-app proof (live-ci)
+        shell: pwsh
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: ./tests/vm/run-proof.ps1 -Mode ci
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-proof
+          path: |
+            tests/vm/out/report.json
+            tests/vm/out/retry.json
+            tests/vm/out/proof-summary.json
+            tests/vm/out/inside.log
+          retention-days: 30
