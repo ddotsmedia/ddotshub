@@ -42,20 +42,10 @@ jobs:
       - name: Skip when VPS secrets are missing
         if: env.VPS_HOST == '' || env.VPS_USER == '' || env.VPS_SSH_KEY == ''
         run: echo "::notice::VPS_HOST/VPS_USER/VPS_SSH_KEY not set; images pushed, deploy skipped (see docs/BLOCKED.md)."
-      - name: Pull + up + health check (rollback to previous tag on failure)
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.images.outputs.sha }}", sparse-checkout: infra/deploy }
+      - name: Isolated deploy (pre-flight, compose project ddotshub only, other-container diff, rollback)
         if: env.VPS_HOST != '' && env.VPS_USER != '' && env.VPS_SSH_KEY != ''
         run: |
           install -m 600 /dev/null ~/.ssh_key && printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh_key
-          ssh -i ~/.ssh_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" "SHA=$SHA bash -s" <<'REMOTE'
-          set -euo pipefail
-          cd /opt/ddotshub
-          PREV=$(cat .last_tag 2>/dev/null || echo latest)
-          if TAG=$SHA docker compose -p ddotshub pull && TAG=$SHA docker compose -p ddotshub up -d \
-             && for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3411/readyz >/dev/null && curl -fsS -o /dev/null http://127.0.0.1:3410/ && break; sleep 2; [ $i = 30 ] && exit 1; done; then
-            echo "$SHA" > .last_tag
-          else
-            echo "health check failed; rolling back to $PREV" >&2
-            TAG=$PREV docker compose -p ddotshub up -d
-            exit 1
-          fi
-          REMOTE
+          ssh -i ~/.ssh_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" "SHA=$SHA bash -s" < infra/deploy/remote-deploy.sh
