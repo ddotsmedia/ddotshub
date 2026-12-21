@@ -169,5 +169,5 @@ test("fleet: create an org, enrollment token, draft and self-approve a policy", 
   await page.getByTestId("draft-policy").click();
   await page.getByTestId("approve-policy").click();
   await expect(page.getByTestId("rollout-stage")).toContainText("pilot");
-  await expect(page.getByTestId("billing")).toContainText("free plan");
+  await expect(page.getByTestId("billing")).toHaveCount(0); // launch is free: no plans or pricing shown
 });

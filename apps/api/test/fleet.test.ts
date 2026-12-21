@@ -60,7 +60,18 @@ describe("org boundaries", () => {
 });
 
 describe("enrollment, seats and retire", () => {
+  it("free launch: billing off by default, so no seat limit and no billing routes", async () => {
+    delete process.env.BILLING_ENABLED;
+    const o = await user(); const id = await org(o.h);
+    const t = (await req("POST", `/v1/orgs/${id}/enrollment`, { maxUses: 7 }, o.h)).json();
+    for (let i = 0; i < 7; i++) expect((await req("POST", "/v1/fleet/enroll", { token: t.token, label: `PC${i}` })).statusCode).toBe(201);
+    expect((await req("GET", `/v1/orgs/${id}`, undefined, o.h)).json()).toMatchObject({ billingEnabled: false });
+    expect((await req("GET", `/v1/orgs/${id}/billing`, undefined, o.h)).statusCode).toBe(404);
+    expect((await req("POST", `/v1/orgs/${id}/billing/plan`, { plan: "team" }, o.h)).statusCode).toBe(404);
+  });
+
   it("enforces seat limits (test-mode billing), max uses, revoke and retire", async () => {
+    process.env.BILLING_ENABLED = "true";
     const o = await user(); const id = await org(o.h);
     const t = (await req("POST", `/v1/orgs/${id}/enrollment`, { maxUses: 6 }, o.h)).json();
     for (let i = 0; i < 5; i++) expect((await req("POST", "/v1/fleet/enroll", { token: t.token, label: `PC${i}` })).statusCode).toBe(201);
@@ -76,6 +87,7 @@ describe("enrollment, seats and retire", () => {
     const d = await enroll(id, o.h);
     expect((await req("POST", `/v1/orgs/${id}/devices/${d.id}/retire`, {}, o.h)).statusCode).toBe(200);
     expect((await req("GET", "/v1/fleet/device/desired", undefined, d.auth)).statusCode).toBe(401);
+    delete process.env.BILLING_ENABLED;
   });
 });
 

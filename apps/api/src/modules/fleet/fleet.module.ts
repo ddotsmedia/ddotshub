@@ -21,7 +21,8 @@ type Role = "owner" | "admin" | "viewer";
 type Org = typeof orgs.$inferSelect;
 type Device = typeof devices.$inferSelect;
 const RANK: Record<Role, number> = { viewer: 0, admin: 1, owner: 2 };
-/** Test-mode billing only: seat limits are enforced, nothing is charged. Prices are placeholders until a provider and pricing are chosen. */
+/** Launch is free: billing (plans, seat limits, prices) is off unless BILLING_ENABLED=true. When on, it is test mode only: nothing is charged and prices are placeholders. */
+export const billingEnabled = () => process.env.BILLING_ENABLED === "true";
 export const PLANS = { free: { seats: 5, aedPerDeviceMonth: 0 }, team: { seats: 250, aedPerDeviceMonth: 10 } } as const;
 /** Server-wide switch for remote installs on fleet devices; stays off until the plan's separate security review is done. */
 export const remoteInstallAllowed = () => process.env.FLEET_REMOTE_INSTALL === "true";
@@ -118,7 +119,7 @@ class OrgsController {
   @Get(":id")
   async get(@Param("id") id: string, @Req() req: AReq) {
     const { role, org } = await membership(this.db, id, req.account.id, "viewer");
-    return { id: org.id, name: org.name, plan: org.plan, billingMode: org.billingMode, remoteInstall: org.remoteInstall, remoteInstallAvailable: remoteInstallAllowed(), role };
+    return { id: org.id, name: org.name, plan: org.plan, billingMode: org.billingMode, remoteInstall: org.remoteInstall, remoteInstallAvailable: remoteInstallAllowed(), billingEnabled: billingEnabled(), role };
   }
 
   /** Deletes the org with its devices, tokens, policies and rollouts (devices' tokens die with them). The audit trail stays. */
@@ -303,6 +304,7 @@ class OrgsController {
 
   @Get(":id/billing")
   async billing(@Param("id") id: string, @Req() req: AReq) {
+    if (!billingEnabled()) throw new NotFoundException();
     const { org } = await membership(this.db, id, req.account.id, "admin");
     const [{ n }] = await this.sql`select count(*)::int as n from devices where org_id = ${id} and retired_at is null`;
     const p = PLANS[org.plan];
@@ -311,6 +313,7 @@ class OrgsController {
 
   @Post(":id/billing/plan") @HttpCode(200)
   async setPlan(@Param("id") id: string, @Body(new ZodPipe(BillingPlan)) b: z.infer<typeof BillingPlan>, @Req() req: AReq) {
+    if (!billingEnabled()) throw new NotFoundException();
     const { org } = await membership(this.db, id, req.account.id, "owner");
     if (org.billingMode !== "test") throw new ConflictException("live billing is not available yet");
     const [{ n }] = await this.sql`select count(*)::int as n from devices where org_id = ${id} and retired_at is null`;
@@ -385,8 +388,10 @@ class DeviceController {
       const [t] = await tx.select().from(enrollmentTokens).where(eq(enrollmentTokens.tokenHash, sha256(b.token))).for("update");
       if (!t || t.revoked || t.expiresAt <= new Date() || t.uses >= t.maxUses) throw new UnauthorizedException("enrollment token is invalid, used up, expired or revoked");
       const [o] = await tx.select().from(orgs).where(eq(orgs.id, t.orgId)).for("update");
-      const [{ n }] = await tx.select({ n: count() }).from(devices).where(and(eq(devices.orgId, o.id), isNull(devices.retiredAt)));
-      if (n >= PLANS[o.plan].seats) throw new ConflictException("this organisation has no free device seats");
+      if (billingEnabled()) {
+        const [{ n }] = await tx.select({ n: count() }).from(devices).where(and(eq(devices.orgId, o.id), isNull(devices.retiredAt)));
+        if (n >= PLANS[o.plan].seats) throw new ConflictException("this organisation has no free device seats");
+      }
       const deviceToken = newToken();
       const [d] = await tx.insert(devices).values({ orgId: o.id, label: b.label, tokenHash: sha256(deviceToken), ring: t.ring }).returning({ id: devices.id });
       await tx.update(enrollmentTokens).set({ uses: t.uses + 1 }).where(eq(enrollmentTokens.id, t.id));

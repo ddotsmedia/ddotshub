@@ -6,7 +6,7 @@ import { useBasket } from "@/lib/basket";
 import { call } from "@/lib/call";
 
 type OrgRow = { id: string; name: string; plan: string; role: string };
-type Org = { id: string; name: string; plan: string; role: "owner" | "admin" | "viewer"; remoteInstall: boolean; remoteInstallAvailable: boolean };
+type Org = { id: string; name: string; plan: string; role: "owner" | "admin" | "viewer"; remoteInstall: boolean; remoteInstallAvailable: boolean; billingEnabled: boolean };
 type Device = { id: string; label: string; ring: string; lastSeenAt: string | null; policyRev: number | null; missing: number; outdated: number; ok: number; compliant: boolean; failed: number };
 type Policy = { rev: number; package_ids: string[]; note: string; approved_at: string | null; self_approved: boolean; created_at: string };
 type Rollout = { policyRev: number; previousRev: number | null; stage: string; pilot: { devices: number; reported: number; compliant: number; failed: number } } | null;
@@ -59,7 +59,7 @@ function OrgView({ id }: { id: string }) {
       <Policies id={id} admin={admin} />
       <RolloutCard id={id} admin={admin} />
       <Members id={id} admin={admin} owner={org.data.role === "owner"} />
-      {admin && <BillingCard id={id} owner={org.data.role === "owner"} />}
+      {admin && org.data.billingEnabled && <BillingCard id={id} owner={org.data.role === "owner"} />}
       <section className={card} aria-labelledby="remote-h">
         <h2 id="remote-h" className="font-display text-lg font-semibold">Remote installs</h2>
         <p className="text-sm">{org.data.remoteInstallAvailable
@@ -92,7 +92,7 @@ function Devices({ id, admin }: { id: string; admin: boolean }) {
             <span className="text-muted">{d.ring} · policy r{d.policyRev ?? "–"} · {d.compliant ? "compliant" : `${d.missing} missing, ${d.outdated} outdated`}{d.failed ? ` · ${d.failed} failed` : ""} · {d.lastSeenAt ? `seen ${new Date(d.lastSeenAt).toLocaleString()}` : "never reported"}</span>
             {admin && <>
               <button type="button" className={btn} onClick={() => act(() => call(`/v1/orgs/${id}/devices/${d.id}`, "PATCH", { ring: d.ring === "pilot" ? "broad" : "pilot" }).then(() => {}))}>Move to {d.ring === "pilot" ? "broad" : "pilot"}</button>
-              <button type="button" className={btn} onClick={() => act(() => call(`/v1/orgs/${id}/devices/${d.id}/retire`, "POST", {}).then(() => "Device retired; its seat is free."))}>Retire</button>
+              <button type="button" className={btn} onClick={() => act(() => call(`/v1/orgs/${id}/devices/${d.id}/retire`, "POST", {}).then(() => "Device retired."))}>Retire</button>
             </>}
           </li>
         ))}
