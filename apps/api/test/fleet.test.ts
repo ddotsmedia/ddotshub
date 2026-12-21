@@ -13,6 +13,7 @@ const srcId = (slug: string) => "Test." + slug.replace(/-/g, "");
 async function user() {
   const email = `f-${randomUUID().slice(0, 8)}@t.local`;
   const r = await req("POST", "/v1/account/register", { email, password: "correct horse battery staple" });
+  await sql`update accounts set email_verified_at = now() where email = ${email}`;
   return { email, h: { cookie: String(r.headers["set-cookie"]).split(";")[0] } };
 }
 async function org(h: Record<string, string>) { return (await req("POST", "/v1/orgs", { name: "Acme Fleet" }, h)).json().id as string; }
@@ -56,6 +57,17 @@ describe("org boundaries", () => {
     const want = (await req("GET", "/v1/fleet/device/desired", undefined, d1.auth)).json();
     expect(want.items).toEqual([]); expect(want.orgName).toBe("Acme Fleet");
     expect((await req("GET", `/v1/orgs/${id1}/devices`, undefined, o2.h)).statusCode).toBe(404);
+  });
+});
+
+describe("members", () => {
+  it("only accounts with a confirmed email can be added", async () => {
+    const o = await user(); const id = await org(o.h);
+    const email = `nv-${randomUUID().slice(0, 8)}@t.local`;
+    await req("POST", "/v1/account/register", { email, password: "correct horse battery staple" });
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email, role: "admin" }, o.h)).statusCode).toBe(409);
+    await sql`update accounts set email_verified_at = now() where email = ${email}`;
+    expect((await req("POST", `/v1/orgs/${id}/members`, { email, role: "admin" }, o.h)).statusCode).toBe(201);
   });
 });
 

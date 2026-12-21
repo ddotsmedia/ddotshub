@@ -68,7 +68,9 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 
 ## Phase 3 (Personal)
 - [accounts] Personal accounts are separate from staff `users`, email + argon2id password (≥ 12 chars), 30-day httpOnly `ddh_acct` cookie (SameSite=Strict) — no third-party sign-in; plan says opt-in accounts, guests keep working without one.
-- [accounts] Registering an existing email returns 409 — simpler than an email-verification flow, which needs a mail provider that isn't set up.
+- [accounts] Registering an existing email returns 409. Sign-up mails a verify link (48 h, one use); an unconfirmed account works normally but cannot be added to an organisation, so nobody can pre-register a colleague's address and take their seat. Resend is capped at 3 per hour.
+- [accounts] Password reset: "forgot" always gives the same answer, so it does not reveal which emails have accounts. Reset links last 1 hour, work once, void the account's other reset links, sign out every session and also confirm the email. Changing the password while signed in needs the current one and signs out other sessions.
+- [mail] Mail is pluggable: `SMTP_URL` + `MAIL_FROM` send through any SMTP provider (no vendor lock-in, no provider SDK). Without `SMTP_URL`, mail goes to a dev outbox (memory, plus `MAIL_OUTBOX_FILE` if set). `GET /v1/account/dev-outbox` exists only with `MAIL_DEV_OUTBOX=true` and never in production. Only token hashes are stored; links use `?t=`, which the request log already redacts, and the pages ask for a click before using a verify token so mail scanners don't spend it.
 - [accounts] Deletion needs the password again and hard-deletes the account, sessions, collections and revisions (FK cascade); the audit entry keeps only the account id — plan §6 deletion test.
 - [collections] Collections store package ids only (max 50 per revision, 50 collections per account). Revisions are immutable (DB trigger); saving an identical selection does not create a revision.
 - [collections] Another account's collection answers 404, never 403 — no existence leak (cross-account denial test).
@@ -90,7 +92,7 @@ Decisions taken without asking (build prompt rule 1). Format: `- [area] decision
 - [tech] No pricing, invoicing or customer contact data beyond the name the technician types — plan keeps billing for Phase 5.
 
 ## Phase 5 (Fleet)
-- [fleet] Orgs are owned by personal accounts with roles owner > admin > viewer. Members are added by the email of an existing ddotshub account; there are no invitation emails because no mail provider is set up.
+- [fleet] Orgs are owned by personal accounts with roles owner > admin > viewer. Members are added by the email of an existing ddotshub account whose email is confirmed; there are no invitation emails yet.
 - [fleet] Every org route checks membership and answers 404 to non-members, so an org's existence is never disclosed (cross-org denial tests cover every route). Device tokens only see their own org.
 - [fleet] Enrollment tokens are 32 random bytes, hashed, shown once, with a ring (pilot or broad), max uses (default 25) and expiry (default 7 days). Enrolling returns a device token. On Windows it is stored with DPAPI in machine scope, so a SYSTEM task can use it. Retiring a device kills its token and frees its seat.
 - [fleet] Policy approval needs a second owner or admin. A sole admin may self-approve, and that is recorded (`self_approved`) and audited.

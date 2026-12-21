@@ -145,6 +145,8 @@ class OrgsController {
     if (b.role === "owner" && role !== "owner") throw new ForbiddenException("only owners can add owners");
     const a = await this.db.query.accounts.findFirst({ where: eq(accounts.email, b.email.toLowerCase()) });
     if (!a) throw new UnprocessableEntityException("no ddotshub account with that email; ask them to create one first");
+    // Without this, anyone could pre-register a colleague's address and be added in their place.
+    if (!a.emailVerifiedAt) throw new ConflictException("that person has not confirmed their email yet; ask them to use the link in their sign-up email");
     await this.db.insert(orgMembers).values({ orgId: id, accountId: a.id, role: b.role }).onConflictDoUpdate({ target: [orgMembers.orgId, orgMembers.accountId], set: { role: b.role } });
     await audit(this.db, `account:${req.account.id}`, "org.member_set", `account:${a.id}`, { role: b.role }, id);
     return { ok: true };

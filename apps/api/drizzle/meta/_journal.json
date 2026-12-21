@@ -43,6 +43,13 @@
       "when": 1797835651113,
       "tag": "0005_fleet",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797839954729,
+      "tag": "0006_account_email",
+      "breakpoints": true
     }
   ]
 }
