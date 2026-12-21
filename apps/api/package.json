@@ -21,7 +21,7 @@
     "@ddotshub/contracts": "workspace:*",
     "@fastify/cookie": "^11.1.6",
     "@fastify/rate-limit": "^11.3.0",
-    "@fastify/static": "^9",
+    "@fastify/static": "^10",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
     "@nestjs/platform-fastify": "^12.7.3",
