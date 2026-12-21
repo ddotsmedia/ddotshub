@@ -38,3 +38,10 @@ dotnet run --project windows/engine -- run --code XXXX-XXXX --simulate --yes
 - Release: `release.yml` builds, signs through `windows/signing/sign.ps1` (pluggable), zips and emits the sha256; CI smoke-tests the signing step with a throwaway certificate.
 - Tests: vitest (API 25, contracts 9) and xunit (54) pass locally on Linux; the WinUI client compiles only on the Windows CI job.
 - Not done (see BLOCKED.md): real code-signing certificate, download hosting, VPS deploy, the §6 beta evidence gate.
+
+## Phase 3 (Personal) — built 2026-12-21
+- API: `/v1/account` (register, login, logout, me, delete), `/v1/collections` (list, create, rename, delete, revisions, diff, compare with a PC, import from a PC, plan). Migration `0003_accounts_collections`.
+- Web: `/account` — sign in or create an account, save the selection as a collection, load it back, save new revisions, history, create an install plan (handoff code), import an old PC, delete account.
+- Engine: `inventory --json`, `schedule --day --at [--auto-install] | --off`, `scheduled-run`. Client Settings: weekly check toggle and automatic user-scope installs.
+- Tests: API vitest 32, contracts 9, engine xunit 63, Playwright account flow + axe on /account (run locally with a fixture app).
+- Not done: email verification and password reset (no mail provider), and the Phase 2 items still in BLOCKED.md.

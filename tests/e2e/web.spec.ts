@@ -98,10 +98,10 @@ test("private pages are noindex and robots disallows them", async ({ page, reque
   await page.goto("/setup");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   const robots = await (await request.get("/robots.txt")).text();
-  for (const p of ["/setup", "/admin", "/p/"]) expect(robots).toContain(`Disallow: ${p}`);
+  for (const p of ["/setup", "/admin", "/p/", "/account"]) expect(robots).toContain(`Disallow: ${p}`);
 });
 
-for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin"]) {
+for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", "/help", "/trust", "/admin", "/account"]) {
   test(`axe: no serious or critical violations on ${path}`, async ({ page }) => {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
@@ -110,3 +110,19 @@ for (const path of ["/", "/apps", "/apps/7-zip", "/packs/essentials", "/setup", 
     expect(bad.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
   });
 }
+
+test("account: save the selection as a collection and get a plan code", async ({ page }) => {
+  await page.goto("/apps/7-zip");
+  await page.getByRole("button", { name: "Add to selection" }).click();
+  await page.goto("/account");
+  await page.getByRole("button", { name: "New here? Create an account" }).click();
+  await page.getByLabel("Email").fill(`e2e-${Date.now()}@t.local`);
+  await page.getByLabel(/Password/).fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByLabel("Collection name").fill("E2E PC");
+  await page.getByTestId("save-collection").click();
+  const card = page.getByTestId("collection").filter({ hasText: "E2E PC" });
+  await card.getByRole("button", { name: "Open" }).click();
+  await card.getByTestId("collection-plan").click();
+  await expect(card.getByTestId("collection-code")).toHaveText(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+});

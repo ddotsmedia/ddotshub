@@ -1,0 +1,42 @@
+{
+  "$id": "https://ddotshub/schema/ImportCollectionReq.json",
+  "title": "ImportCollectionReq",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "items": {
+      "minItems": 1,
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9.+_-]+$"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "sourceId",
+          "version"
+        ]
+      }
+    }
+  },
+  "required": [
+    "name",
+    "items"
+  ]
+}

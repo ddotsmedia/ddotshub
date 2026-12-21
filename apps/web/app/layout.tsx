@@ -24,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link href="/setup" className="hover:text-fg">Setup</Link>
                 <Link href="/help" className="hover:text-fg">Help</Link>
                 <Link href="/trust" className="hover:text-fg">Trust</Link>
+                <Link href="/account" className="hover:text-fg">Account</Link>
               </nav>
               <div className="ms-auto"><ThemeToggle /></div>
             </div>
